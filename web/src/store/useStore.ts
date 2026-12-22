@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { Task, Context, Column, TohdohBoardData } from '@/types';
+import { Task, Context, Column, ArchivedTask, TohdohBoardData } from '@/types';
 import { httpStorageProvider as storageProvider } from '@/lib/storage/HttpStorageProvider';
 import { isEqual, mergeBoards } from '@/lib/mergeBoards';
 import { BoardChangedError } from '@/lib/storage/StorageProvider';
@@ -25,6 +25,7 @@ const sorted = (data: TohdohBoardData): TohdohBoardData => ({
 const EMPTY: TohdohBoardData = { tasks: [], contexts: [], columns: [] };
 
 const SAVE_FAILED = "Your last change couldn't be saved. The app will try again with your next change.";
+const ARCHIVE_FAILED = "The archive couldn't be changed. Check your connection and try again.";
 const NEVER_LOADED = "Your last change wasn't saved because the board hadn't loaded. This is the latest board; please make your change again.";
 const refusedNotice = (items: string[]) =>
   `Also changed on another device: ${items.join(', ')}. Your change there wasn't saved. This is the latest version; please make your change again.`;
@@ -49,12 +50,17 @@ interface BoardState {
   saveNotice: string | null;
   editMode: boolean;
   collapsedLanes: string[];
+  archiveOpen: boolean;
+  /** Null until loaded. */
+  archivedTasks: ArchivedTask[] | null;
+  archiveLoadFailed: boolean;
   
   // Actions
   setEditMode: (editMode: boolean) => void;
   loadData: () => Promise<void>;
   board: () => TohdohBoardData;
   sync: () => Promise<void>;
+  flush: () => Promise<void>;
   save: () => Promise<void>;
   refresh: () => Promise<void>;
   dismissSaveNotice: () => void;
@@ -75,6 +81,12 @@ interface BoardState {
   updateColumnOrder: (columnIds: string[]) => Promise<void>;
 
   toggleLaneCollapsed: (contextId: string) => void;
+
+  setArchiveOpen: (open: boolean) => void;
+  loadArchive: () => Promise<void>;
+  changeArchive: (request: () => Promise<void>) => Promise<void>;
+  archiveTasks: (taskIds: string[]) => Promise<void>;
+  restoreTasks: (taskIds: string[]) => Promise<void>;
 }
 
 export const useStore = create<BoardState>((set, get) => ({
@@ -85,6 +97,9 @@ export const useStore = create<BoardState>((set, get) => ({
   saveNotice: null,
   editMode: false,
   collapsedLanes: readCollapsedLanes(),
+  archiveOpen: false,
+  archivedTasks: null,
+  archiveLoadFailed: false,
 
   setEditMode: (editMode) => set({ editMode }),
 
@@ -119,6 +134,24 @@ export const useStore = create<BoardState>((set, get) => ({
     synced = latest;
   },
 
+  // Saves whatever is not saved yet; throws if that fails. Must run inside the save queue.
+  flush: async () => {
+    // Never save a board that didn't load: it would replace the real one.
+    if (!synced) await get().sync();
+    for (let attempt = 0; !isEqual(get().board(), synced); attempt++) {
+      const board = get().board();
+      try {
+        await storageProvider.saveData(board);
+        synced = board;
+        break;
+      } catch (error) {
+        if (!(error instanceof BoardChangedError) || attempt === 4) throw error;
+        await get().sync();
+      }
+    }
+    if (get().saveNotice === SAVE_FAILED) set({ saveNotice: null });
+  },
+
   // Sends the board as it is when the save starts, so changes made while it waits are included
   // and don't need a save of their own.
   save: () => {
@@ -126,20 +159,7 @@ export const useStore = create<BoardState>((set, get) => ({
       waitingSave = lastSave.then(async () => {
         waitingSave = null;
         try {
-          // Never save a board that didn't load: it would replace the real one.
-          if (!synced) await get().sync();
-          for (let attempt = 0; !isEqual(get().board(), synced); attempt++) {
-            const board = get().board();
-            try {
-              await storageProvider.saveData(board);
-              synced = board;
-              break;
-            } catch (error) {
-              if (!(error instanceof BoardChangedError) || attempt === 4) throw error;
-              await get().sync();
-            }
-          }
-          if (get().saveNotice === SAVE_FAILED) set({ saveNotice: null });
+          await get().flush();
         } catch (error) {
           console.error('Failed to save the board', error);
           set({ saveNotice: SAVE_FAILED });
@@ -158,6 +178,7 @@ export const useStore = create<BoardState>((set, get) => ({
         try {
           await get().sync();
           if (!isEqual(get().board(), synced)) get().save();
+          if (get().archiveOpen) get().loadArchive();
         } catch (error) {
           // Not worth a message: nothing was lost, and the next save checks the version anyway.
           console.error('Failed to refresh the board', error);
@@ -307,4 +328,39 @@ export const useStore = create<BoardState>((set, get) => ({
       // Storage unavailable (e.g. private mode): keep the in-memory state only.
     }
   },
+
+  setArchiveOpen: (archiveOpen) => {
+    set({ archiveOpen, archivedTasks: null, archiveLoadFailed: false });
+    if (archiveOpen) get().loadArchive();
+  },
+
+  loadArchive: async () => {
+    try {
+      set({ archivedTasks: await storageProvider.getArchive(), archiveLoadFailed: false });
+    } catch (error) {
+      console.error('Failed to load the archive', error);
+      set({ archivedTasks: null, archiveLoadFailed: true });
+    }
+  },
+
+  // The server moves tasks between its board and the archive, so it needs our unsaved changes
+  // first (it can't archive a task it doesn't know), and we need its board afterwards.
+  changeArchive: (request) => {
+    lastSave = lastSave.then(async () => {
+      try {
+        await get().flush();
+        await request();
+        await get().sync();
+      } catch (error) {
+        console.error('Failed to change the archive', error);
+        set({ saveNotice: ARCHIVE_FAILED });
+      }
+      if (get().archiveOpen) await get().loadArchive();
+    });
+    return lastSave;
+  },
+
+  archiveTasks: (taskIds) => get().changeArchive(() => storageProvider.archiveTasks(taskIds)),
+
+  restoreTasks: (taskIds) => get().changeArchive(() => storageProvider.restoreTasks(taskIds)),
 }));

@@ -9,6 +9,13 @@ TohdohBoard is a flexible task management tool that organizes tasks into both Sw
 
 Click the arrow next to a swimlane's name to collapse it. Collapsed swimlanes are remembered per device, not on the board.
 
+## Archiving Tasks
+
+- **Archive** in a swimlane's Done column archives that swimlane's done tasks. A single task can be archived from its dialog.
+- The **Archive** button at the top lists archived tasks and restores them.
+- The backend also archives done tasks automatically after a while. Configure that under `[archive]` in its `config.toml`.
+- The bulk button appears on the column with the id `done`, the backend's default. If you change `done_column` in the backend, archive tasks from their dialog instead.
+
 ## Running the Web App
 
 First, run the development server:

@@ -1,4 +1,4 @@
-import { TohdohBoardData, Task, Context, Column } from '@/types';
+import { TohdohBoardData, Task, Context, Column, ArchivedTask } from '@/types';
 import { BoardChangedError, StorageProvider } from './StorageProvider';
 
 export class HttpStorageProvider implements StorageProvider {
@@ -6,11 +6,15 @@ export class HttpStorageProvider implements StorageProvider {
   // servers that don't send versions; saves then overwrite unconditionally.
   private version: string | null = null;
 
-  private getApiUrl(): string {
+  private getApiBase(): string {
     if (typeof window !== 'undefined') {
-      return `http://${window.location.hostname}:3001/api/data`;
+      return `http://${window.location.hostname}:3001/api`;
     }
-    return 'http://127.0.0.1:3001/api/data';
+    return 'http://127.0.0.1:3001/api';
+  }
+
+  private getApiUrl(): string {
+    return `${this.getApiBase()}/data`;
   }
 
   async getData(): Promise<TohdohBoardData> {
@@ -134,6 +138,36 @@ export class HttpStorageProvider implements StorageProvider {
       await this.saveData({ ...data, columns: updatedColumns });
     } catch (error) {
       console.error('Failed to update column order:', error);
+    }
+  }
+
+  /** Archived tasks, newest first. */
+  async getArchive(): Promise<ArchivedTask[]> {
+    const response = await fetch(`${this.getApiBase()}/archive`, { cache: 'no-store' });
+    if (!response.ok) {
+      throw new Error(`Failed to fetch archive: ${response.statusText}`);
+    }
+    return (await response.json()).tasks;
+  }
+
+  /** Moves tasks from the board to the archive. The board has to be loaded again afterwards. */
+  async archiveTasks(taskIds: string[]): Promise<void> {
+    await this.postTaskIds('/archive', taskIds);
+  }
+
+  /** Moves archived tasks back onto the board, which has to be loaded again afterwards. */
+  async restoreTasks(taskIds: string[]): Promise<void> {
+    await this.postTaskIds('/archive/restore', taskIds);
+  }
+
+  private async postTaskIds(path: string, taskIds: string[]): Promise<void> {
+    const response = await fetch(`${this.getApiBase()}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ taskIds }),
+    });
+    if (!response.ok) {
+      throw new Error(`POST ${path} failed: ${response.statusText}`);
     }
   }
 }
