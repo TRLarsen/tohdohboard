@@ -16,6 +16,10 @@ Click the arrow next to a swimlane's name to collapse it. Collapsed swimlanes ar
 - The backend also archives done tasks automatically after a while. Configure that under `[archive]` in its `config.toml`.
 - The bulk button appears on the column with the id `done`, the backend's default. If you change `done_column` in the backend, archive tasks from their dialog instead.
 
+## Due Dates
+
+A task can have an optional due date, set in its dialog. The card shows it as a small badge, which turns red once the date has passed unless the task is in the `done` column.
+
 ## Running the Web App
 
 First, run the development server:

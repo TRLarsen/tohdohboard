@@ -10,6 +10,8 @@ export interface Task {
   description: string;
   status: string; // maps to Column.id
   contextId: string;
+  /** Local calendar date "YYYY-MM-DD"; omitted (not null/"") when there is none. */
+  dueDate?: string;
   createdAt: string;
   updatedAt: string;
 }
