@@ -29,6 +29,8 @@ npm run dev
 
 For everyday use, build the web app and let the server deliver it on port 3001, so only one process runs. See the [server README](crates/server#web-app).
 
+To run it on a server that updates itself after every merge, see [`deploy`](deploy).
+
 Install the CLI and point it at the server:
 
 ```bash
@@ -47,6 +49,7 @@ Every pull request runs these:
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
 cd web && npm run lint && npm test && npm run build
+python3 -m unittest discover -s deploy   # from the top directory
 ```
 
 ## History
