@@ -92,22 +92,38 @@ TohdohBoard does not have built-in authentication. It is **highly recommended** 
 
 To block public access while allowing Tailnet traffic (using `ufw`):
 ```bash
-# Deny public access to the API and web app
-sudo ufw deny 3001
-# Allow access specifically from the Tailscale interface
+# Allow access specifically from the Tailscale interface.
+# This must come first: ufw applies the first rule that matches.
 sudo ufw allow in on tailscale0 to any port 3001
+# Deny all other access to the API and web app
+sudo ufw deny 3001
+```
+
+The rules only work while `ufw` is on. Check with `sudo ufw status`. If it is
+inactive, turn it on, but allow SSH first if you connect that way, or you may
+lock yourself out. `ufw` then blocks all other incoming connections by default,
+so also allow any other services that this machine offers.
+
+```bash
+sudo ufw allow ssh
+sudo ufw enable
 ```
 
 ## Persistent Setup (systemd)
 
 For a stable and secure production setup, it is recommended to run the server as a `systemd` service.
 
-### 1. Build the Binary
-First, compile the production-ready binary:
+### 1. Build the Binary and the Web App
+First, compile the production-ready binary and build the web app:
 ```bash
 cd tohdohboard
 cargo build --release -p tohdohboard-server
+(cd web && npm ci && npm run build)
 ```
+
+Then set `web_dir` in `config.toml` as described under [Web app](#web-app).
+Without it, the server delivers only the API and answers `404` at `/`. If you
+only use the CLI, skip the web app.
 
 ### 2. Configure the Service
 Create a service file at `/etc/systemd/system/tohdohboard-server.service`:
@@ -150,4 +166,10 @@ sudo systemctl enable tohdohboard-server
 sudo systemctl start tohdohboard-server
 ```
 
-*Note: If you update the code via git pull, you must rebuild with `cargo build --release -p tohdohboard-server` and then run `sudo systemctl restart tohdohboard-server`.*
+### 4. Updating
+After updating the code with `git pull`, rebuild both parts and restart the server:
+```bash
+cargo build --release -p tohdohboard-server
+(cd web && npm ci && npm run build)
+sudo systemctl restart tohdohboard-server
+```
