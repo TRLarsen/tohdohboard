@@ -21,7 +21,7 @@ export interface MergeResult {
  *
  * Tasks are merged one by one. If both sides changed the same task, the latest version wins.
  * Swimlanes and columns are each treated as one unit, because their positions depend on each
- * other.
+ * other. Anything else on the board isn't edited by this app, so it is taken from `latest`.
  */
 export function mergeBoards(base: TohdohBoardData, local: TohdohBoardData, latest: TohdohBoardData): MergeResult {
   const refused: string[] = [];
@@ -67,7 +67,7 @@ export function mergeBoards(base: TohdohBoardData, local: TohdohBoardData, lates
     return board.tasks.filter(t => !lanes.has(t.contextId) || !statuses.has(t.status)).map(t => t.id);
   };
   const alreadyHidden = new Set([...hidden(local), ...hidden(latest)]);
-  const board = { tasks, contexts, columns };
+  const board = { ...latest, tasks, contexts, columns };
   if (hidden(board).some(id => !alreadyHidden.has(id))) {
     return { board: latest, refused: ['the swimlanes or columns'] };
   }

@@ -76,3 +76,13 @@ test('deleting a column still works while it has tasks', () => {
   assert.deepEqual(merged.refused, []);
   assert.deepEqual(merged.board.columns, [lane('done', 1)]);
 });
+
+test("parts of the board that this app doesn't know about are kept", () => {
+  const withGoals = (tasks: Task[], goals: string[]) => ({ ...board(tasks), goals });
+  const local = withGoals([task('a', { title: 'mine' }), task('b')], ['old']);
+  const latest = withGoals([task('a'), task('b')], ['old', 'new']);
+  assert.deepEqual(mergeBoards(withGoals([task('a'), task('b')], ['old']), local, latest), {
+    board: withGoals([task('a', { title: 'mine' }), task('b')], ['old', 'new']),
+    refused: [],
+  });
+});
