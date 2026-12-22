@@ -27,6 +27,7 @@ import { TaskCard } from './TaskCard';
 import { TaskModal } from './TaskModal';
 import { ContextModal } from './ContextModal';
 import { ColumnModal } from './ColumnModal';
+import { SaveNotice } from './SaveNotice';
 import { Plus, LayoutGrid, Settings, X, Columns } from 'lucide-react';
 
 export const Board: React.FC = () => {
@@ -333,6 +334,8 @@ export const Board: React.FC = () => {
         onDelete={deleteColumn}
         onReorder={updateColumnOrder}
       />
+
+      <SaveNotice />
     </div>
   );
 };

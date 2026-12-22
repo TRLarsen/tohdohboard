@@ -24,6 +24,10 @@ To access the web app from other devices in your Tailnet:
 2. Ensure you have the **Next.js app** running (`npm run dev`).
 3. Access the board via your server's Tailscale hostname: `http://<tailscale-hostname>:3000`.
 
+## Editing on Several Devices
+
+If the board was changed on another device since you loaded it, your next change is not saved. The app shows a message and loads the latest board, so you can make the change again. This needs a backend that sends board versions; with an older one, the last save wins.
+
 ## Security Notice
 
 TohdohBoard lacks built-in authentication. Access should be restricted to your **Tailscale** network. If your server is exposed to the internet, ensure your firewall (e.g., `ufw`) blocks public access to port 3000 and only allows it via the `tailscale0` interface.

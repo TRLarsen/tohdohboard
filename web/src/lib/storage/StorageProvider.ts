@@ -1,7 +1,16 @@
 import { Task, Context, Column, TohdohBoardData } from '@/types';
 
+/** The stored board has changed since it was loaded, so the save was refused. */
+export class BoardChangedError extends Error {
+  constructor() {
+    super('The board has changed since it was loaded');
+    this.name = 'BoardChangedError';
+  }
+}
+
 export interface StorageProvider {
   getData(): Promise<TohdohBoardData>;
+  /** Throws BoardChangedError if saving would overwrite changes made elsewhere. */
   saveData(data: TohdohBoardData): Promise<void>;
   
   getTasks(): Promise<Task[]>;

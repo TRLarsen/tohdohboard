@@ -1,7 +1,11 @@
 import { TohdohBoardData, Task, Context, Column } from '@/types';
-import { StorageProvider } from './StorageProvider';
+import { BoardChangedError, StorageProvider } from './StorageProvider';
 
 export class HttpStorageProvider implements StorageProvider {
+  // Version (ETag) of the board our copy is based on. Null before the first load, and with
+  // servers that don't send versions; saves then overwrite unconditionally.
+  private version: string | null = null;
+
   private getApiUrl(): string {
     if (typeof window !== 'undefined') {
       return `http://${window.location.hostname}:3001/api/data`;
@@ -16,7 +20,9 @@ export class HttpStorageProvider implements StorageProvider {
     if (!response.ok) {
       throw new Error(`Failed to fetch data: ${response.statusText}`);
     }
-    return await response.json();
+    const data = await response.json();
+    this.version = response.headers.get('ETag');
+    return data;
   }
 
   async saveData(data: TohdohBoardData): Promise<void> {
@@ -25,13 +31,19 @@ export class HttpStorageProvider implements StorageProvider {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
+          ...(this.version && { 'If-Match': this.version }),
         },
         body: JSON.stringify(data),
       });
+      if (response.status === 412) {
+        throw new BoardChangedError();
+      }
       if (!response.ok) {
         throw new Error(`Failed to save data: ${response.statusText}`);
       }
+      this.version = response.headers.get('ETag') ?? this.version;
     } catch (error) {
+      if (error instanceof BoardChangedError) throw error;
       console.error('Error saving to backend:', error);
     }
   }
