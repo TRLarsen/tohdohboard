@@ -7,16 +7,10 @@
 //!
 //! # Where the data lives
 //!
-//! * **Local file** (default): `~/.tohdohboard/data.json`. It is created with a
-//!   default board (contexts `work`, `school`, `projects`; columns `todo`,
-//!   `doing`, `done`) on first use.
-//!   Archived tasks go to `archive.json` in the same directory.
-//! * **Remote server**: set `TOHDOH_URL` to the backend's `/api/data` URL and
-//!   every command reads and writes the board over HTTP instead (archive
-//!   commands use the server's `/api/archive` endpoints, derived from that URL);
-//!   the local files are not used.
-//!
-//! See [`storage`] for details.
+//! On the server. Set `TOHDOH_URL` to the server's `/api/data` URL; every
+//! command reads and writes the board over HTTP (archive commands use the
+//! `/api/archive` endpoints, derived from that URL). See [`storage`] for
+//! details.
 //!
 //! # Usage
 //!
@@ -24,7 +18,6 @@
 //! by display name (`To Do`).
 //!
 //! ```text
-//! # Optional: use a remote board instead of ~/.tohdohboard/data.json
 //! export TOHDOH_URL="http://localhost:3001/api/data"
 //!
 //! tohdoh add "Write report" --context work --status todo "First draft"
@@ -45,8 +38,7 @@
 //! # Code layout
 //!
 //! * [`models`]: the serde types of the board document.
-//! * [`storage`]: loading and saving it, plus the archive (local files or
-//!   remote server).
+//! * [`storage`]: loading and saving it, plus the archive, on the server.
 //! * [`resolve`]: turning an id prefix into exactly one task.
 //! * [`archive`]: the `tohdoh archive` command group.
 //! * this module: the [`clap`] command-line definition and the command
@@ -243,9 +235,8 @@ fn run_with_retries(storage: &Storage, command: &Commands) -> Result<()> {
 /// Loads the board, runs one command and saves the board if the command
 /// changed it.
 ///
-/// The board is loaded from [`Storage`] before any command runs (so a first run
-/// in local mode creates the default board file even for `list`). Commands
-/// save the whole document only after they succeed; `list` never saves.
+/// The board is loaded from [`Storage`] before any command runs. Commands save
+/// the whole document only after they succeed; `list` never saves.
 ///
 /// # Errors
 ///

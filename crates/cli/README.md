@@ -16,9 +16,9 @@ cargo install --path crates/cli
 
 *Make sure your cargo bin directory (usually `~/.cargo/bin`) is in your `$PATH`.*
 
-## Tailnet / Remote Usage
+## Connecting to the Server
 
-By default, the CLI looks for data in `~/.tohdohboard/data.json`. To use it from any machine on your Tailnet, point it to your backend server's API:
+The board lives on the [server](../server), so the CLI needs its address:
 
 ```bash
 export TOHDOH_URL="http://<your-server-ip>:3001/api/data"
@@ -29,9 +29,9 @@ Add this export to your `.bashrc` or `.zshrc` to make it permanent.
 
 `TOHDOH_URL` is the full URL of `/api/data`. Other endpoints (the archive) are derived from it by replacing the trailing `/data`, so it must end in `/data`.
 
-If the board is changed elsewhere while a command is running, the server refuses the save instead of losing that change, and the CLI repeats the command on the latest board. If the board keeps changing, the command fails after 10 attempts and nothing is saved. This needs a server that sends board versions. With an older one, or without `TOHDOH_URL`, the last save wins.
+If the board is changed elsewhere while a command is running, the server refuses the save instead of losing that change, and the CLI repeats the command on the latest board. If the board keeps changing, the command fails after 10 attempts and nothing is saved. This needs a server that sends board versions. With an older one, the last save wins.
 
-Without `TOHDOH_URL` everything is local: the board is `~/.tohdohboard/data.json` and the archive is `~/.tohdohboard/archive.json`, the same format the server uses, so a server pointed at that directory sees the same archive.
+Older versions of the CLI could work without a server, on `~/.tohdohboard/data.json`. The server reads that same file by default, so if you have such a board, start the server on that machine to keep using it.
 
 Fields the CLI does not know about (added by other clients) are preserved when it saves.
 

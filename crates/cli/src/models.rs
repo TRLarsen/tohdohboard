@@ -2,8 +2,8 @@
 //!
 //! These types mirror the JSON "board document" shared with the backend and the
 //! web app: `{ tasks, contexts, columns }`. Task, context and column fields are
-//! serialized in `camelCase`, so the file on disk (or the body of
-//! `GET`/`PUT /api/data`) is interchangeable with the web app's data.
+//! serialized in `camelCase`, so the body of
+//! `GET`/`PUT /api/data` is interchangeable with the web app's data.
 //!
 //! Unknown JSON fields are preserved: every type carries an `extra` map
 //! (`#[serde(flatten)]`) that captures fields this version does not know about
@@ -77,8 +77,7 @@ pub struct Task {
 
 /// A task that has been moved to the archive: a [`Task`] plus when that happened.
 ///
-/// This is the element type of the server's `GET /api/archive` and of the
-/// local `archive.json`; the task fields sit at the top level next to
+/// This is the element type of the server's `GET /api/archive`; the task fields sit at the top level next to
 /// `archivedAt`.
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -90,11 +89,10 @@ pub struct ArchivedTask {
     pub archived_at: String,
 }
 
-/// The archive document: `{ "tasks": [ArchivedTask] }`, as in `archive.json`.
+/// The archive document: `{ "tasks": [ArchivedTask] }`, the reply to `GET /api/archive`.
 #[derive(Debug, Serialize, Deserialize, Clone, Default)]
 pub struct ArchiveData {
-    /// Archived tasks in the order stored; no particular order is guaranteed
-    /// (`archive list` sorts them for display).
+    /// Archived tasks, newest archived first.
     pub tasks: Vec<ArchivedTask>,
     /// Fields this version does not know about, kept verbatim.
     #[serde(flatten)]
@@ -149,7 +147,7 @@ pub struct TohdohBoardData {
     pub columns: Vec<Column>,
     /// The server's version of the board this copy was loaded from (its `ETag`),
     /// so that saving can detect changes made since. Not part of the document;
-    /// `None` in local mode and with servers that don't send versions.
+    /// `None` with servers that don't send versions.
     #[serde(skip)]
     pub etag: Option<String>,
     /// Top-level fields this version does not know about, kept verbatim.
