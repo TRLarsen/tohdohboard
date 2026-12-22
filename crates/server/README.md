@@ -32,6 +32,19 @@ If `data.json` or `archive.json` exists but is not valid JSON, the server
 answers `500` instead of serving an empty board, so no client overwrites the
 damaged file. Repair or move it aside to recover. Files are written atomically (temporary file + rename).
 
+## Web app
+
+The server can also deliver the [web app](../../web), so the board and the API
+share one address and one process. Build it with `npm ci && npm run build` in
+`web/`, then set this above the `[archive]` line of `config.toml`:
+
+```toml
+web_dir = "/home/your-username/Applications/tohdohboard/web/out"
+```
+
+Restart the server and open `http://<your-server>:3001`. Without `web_dir` only
+the API is served.
+
 ## Saving without overwriting other changes
 
 `PUT /api/data` replaces the whole board, so two clients saving at once could
@@ -79,7 +92,7 @@ TohdohBoard does not have built-in authentication. It is **highly recommended** 
 
 To block public access while allowing Tailnet traffic (using `ufw`):
 ```bash
-# Deny public access to API
+# Deny public access to the API and web app
 sudo ufw deny 3001
 # Allow access specifically from the Tailscale interface
 sudo ufw allow in on tailscale0 to any port 3001

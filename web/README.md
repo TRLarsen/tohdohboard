@@ -22,23 +22,18 @@ A task can have an optional due date, set in its dialog. The card shows it as a 
 
 ## Running the Web App
 
-Install the dependencies and run the development server from this directory (`web/`):
+For everyday use, the server delivers the web app; see [Deployment](#deployment). While changing the app, install the dependencies and run the development server from this directory (`web/`):
 
 ```bash
 npm ci
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000) with your browser to see the result. It uses the board of the TohdohBoard server on port 3001 of the same machine, so start that too.
 
 ## Network & Tailnet Access
 
-The web app is configured to dynamically connect to the TohdohBoard backend at your server's current IP address (port 3001).
-
-To access the web app from other devices in your Tailnet:
-1. Ensure the **TohdohBoard [server](../crates/server)** is running on your server.
-2. Ensure you have the **Next.js app** running (`npm run dev`).
-3. Access the board via your server's Tailscale hostname: `http://<tailscale-hostname>:3000`.
+Once the server delivers the web app, open `http://<tailscale-hostname>:3001` on any device in your Tailnet.
 
 ## Editing on Several Devices
 
@@ -48,12 +43,15 @@ If the board was changed on another device since you loaded it, the app loads th
 
 ## Security Notice
 
-TohdohBoard lacks built-in authentication. Access should be restricted to your **Tailscale** network. If your server is exposed to the internet, ensure your firewall (e.g., `ufw`) blocks public access to port 3000 and only allows it via the `tailscale0` interface.
+TohdohBoard lacks built-in authentication. Access should be restricted to your **Tailscale** network. If your server is exposed to the internet, ensure your firewall (e.g., `ufw`) blocks public access to port 3001 and only allows it via the `tailscale0` interface.
 
 ## Deployment
 
-For a persistent web setup, run the build version with a process manager like `pm2`:
+Build the app into `web/out`:
+
 ```bash
+npm ci
 npm run build
-pm2 start npm --name "tohdoh-web" -- start
 ```
+
+Then set `web_dir` to that directory in the [server's configuration](../crates/server#web-app) and restart the server. After later builds, reloading the page is enough. There is no separate web process: if you ran one before (for example `pm2` on port 3000), remove it.

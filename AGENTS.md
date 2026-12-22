@@ -1,6 +1,6 @@
 # TohdohBoard
 
-- `crates/types`: the data that the server, CLI and web app exchange. `crates/server`: Rust/Axum server, the single source of truth. `crates/cli`: the `tohdoh` command. `web`: Next.js app; read `web/AGENTS.md` before changing it.
+- `crates/types`: the data that the server, CLI and web app exchange. `crates/server`: Rust/Axum server, the single source of truth. `crates/cli`: the `tohdoh` command. `web`: Next.js app, built to static files that the server delivers (`web_dir`), so features that need a Node.js server don't work; read `web/AGENTS.md` before changing it.
 - `web/src/types/index.ts` is generated. After changing `crates/types`, run `UPDATE_TYPES=1 cargo test -p tohdohboard-types` and commit the result; a test fails if you forget. The server stores the board as untyped JSON.
 - Clients save the whole board. Always keep fields you don't know about, and send the board's version (`If-Match`), or you will erase someone's data.
 - `cargo fmt` is not applied to the existing code. Don't reformat files as part of another change.

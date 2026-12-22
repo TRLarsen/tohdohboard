@@ -2,38 +2,70 @@
 
 use axum::extract::{FromRequestParts, Request, State};
 use axum::http::request::Parts;
-use axum::http::{HeaderMap, Method, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{any, get, post};
 use axum::{Json, Router};
 use chrono::Utc;
 use serde_json::{Value, json};
 use tohdohboard_types::{ArchivedCount, RestoredCount, TaskIds};
 use tower_http::cors::{Any, CorsLayer};
+use tower_http::services::{ServeDir, ServeFile};
 
 use crate::AppState;
 use crate::archive;
 use crate::store::Board;
 use crate::version;
 
-/// Builds the application: all routes, CORS and request logging.
+/// Builds the application: the API with CORS and request logging, plus the web
+/// app if `web_dir` is set.
 pub fn router(state: AppState) -> Router {
     let cors = CorsLayer::new()
         .allow_origin(Any)
         .allow_methods([Method::GET, Method::PUT, Method::POST])
         .allow_headers(Any)
         .expose_headers([header::ETAG]);
-    Router::new()
+    let web_dir = state.config.web_dir.clone();
+    let api = Router::new()
         .route("/api/data", get(get_data).put(put_data))
         .route("/api/archive", get(get_archive).post(post_archive))
         .route("/api/archive/restore", post(post_restore))
+        // Keeps mistyped API paths from being answered by the web app.
+        .route("/api/*path", any(|| async { StatusCode::NOT_FOUND }))
         .layer(cors)
         .layer(middleware::from_fn(log_request))
-        .with_state(state)
+        .with_state(state);
+    match web_dir {
+        Some(dir) => {
+            let not_found = ServeFile::new(dir.join("404.html"));
+            let files = ServeDir::new(dir).not_found_service(not_found);
+            let web = Router::new()
+                .fallback_service(files)
+                .layer(middleware::from_fn(set_web_caching));
+            api.fallback_service(web)
+        }
+        None => api,
+    }
 }
 
-/// Logs one line per request to stderr: method, path, status, duration.
+/// Lets browsers keep the web app's `_next/static` files, whose names change
+/// with their contents, and makes them check for a new version of the rest.
+/// Otherwise a browser could keep showing an old page after an update.
+async fn set_web_caching(req: Request, next: Next) -> Response {
+    let is_versioned = req.uri().path().starts_with("/_next/static/");
+    let mut res = next.run(req).await;
+    let value = if is_versioned && res.status().is_success() {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    };
+    res.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static(value));
+    res
+}
+
+/// Logs one line per API request to stderr: method, path, status, duration.
 ///
 /// The query string is deliberately not logged.
 async fn log_request(req: Request, next: Next) -> Response {
