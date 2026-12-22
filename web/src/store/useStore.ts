@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { Task, Context, Column, ArchivedTask, TohdohBoardData } from '@/types';
 import { httpStorageProvider as storageProvider } from '@/lib/storage/HttpStorageProvider';
+import { withDueDate } from '@/lib/board';
 import { isEqual, mergeBoards } from '@/lib/mergeBoards';
 import { BoardChangedError } from '@/lib/storage/StorageProvider';
 import { v4 as uuidv4 } from 'uuid';
@@ -64,7 +65,7 @@ interface BoardState {
   save: () => Promise<void>;
   refresh: () => Promise<void>;
   dismissSaveNotice: () => void;
-  addTask: (title: string, description: string, status: string, contextId: string) => Promise<void>;
+  addTask: (title: string, description: string, status: string, contextId: string, dueDate?: string) => Promise<void>;
   /** `openedAs` is the task as it was when the user started editing it. */
   updateTask: (task: Task, openedAs?: Task) => Promise<void>;
   deleteTask: (taskId: string) => Promise<void>;
@@ -193,8 +194,8 @@ export const useStore = create<BoardState>((set, get) => ({
 
   dismissSaveNotice: () => set({ saveNotice: null }),
 
-  addTask: async (title, description, status, contextId) => {
-    const newTask: Task = {
+  addTask: async (title, description, status, contextId, dueDate) => {
+    const newTask: Task = withDueDate({
       id: uuidv4(),
       title,
       description,
@@ -202,7 +203,7 @@ export const useStore = create<BoardState>((set, get) => ({
       contextId,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
-    };
+    }, dueDate);
     
     const updatedTasks = [...get().tasks, newTask];
     set({ tasks: updatedTasks });

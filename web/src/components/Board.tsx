@@ -21,6 +21,7 @@ import {
   sortableKeyboardCoordinates,
 } from '@dnd-kit/sortable';
 import { useStore } from '@/store/useStore';
+import { withDueDate } from '@/lib/board';
 import { Swimlane } from './Swimlane';
 import { Task, Context, Column as ColumnType } from '@/types';
 import { TaskCard } from './TaskCard';
@@ -182,11 +183,11 @@ export const Board: React.FC = () => {
     setIsTaskModalOpen(true);
   };
 
-  const handleSaveTask = (title: string, description: string, status: string, contextId: string) => {
+  const handleSaveTask = (title: string, description: string, status: string, contextId: string, dueDate?: string) => {
     if (selectedTask) {
-      updateTask({ ...selectedTask, title, description, status, contextId }, selectedTask);
+      updateTask(withDueDate({ ...selectedTask, title, description, status, contextId }, dueDate), selectedTask);
     } else {
-      addTask(title, description, status, contextId);
+      addTask(title, description, status, contextId, dueDate);
     }
   };
 
