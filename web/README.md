@@ -20,6 +20,26 @@ Click the arrow next to a swimlane's name to collapse it. Collapsed swimlanes ar
 
 A task can have an optional due date, set in its dialog. The card shows it as a small badge, which turns red once the date has passed unless the task is in the `done` column.
 
+A start date can be set next to it, for planning. It isn't shown on the card.
+
+## Goals
+
+Goals are pinned above the board.
+
+- A **vision** is one sentence about where you want to be in a year or more.
+- A **goal** takes about one to three months. Click it to log progress, split it into smaller goals and see its tasks. Link a task to a goal in the task's dialog.
+- Progress counts towards a number if the goal has one (14 of 60 homes), else the smaller goals that are done, else the linked tasks that are done.
+- Set a goal's state to **Later** to take it off the board without losing it.
+
+With more than three active goals the app suggests setting one aside. The settings button next to the goals changes that number and the length of a sprint.
+
+## Sprints
+
+A sprint is a fixed period, two weeks by default, with the tasks you choose for it.
+
+- The round arrow on a card adds the task to the sprint or takes it out. **Only this sprint** hides all other tasks on this device.
+- **End sprint** asks what to do with each unfinished task: carry it over, put it back on the board, or drop it. Dropped tasks go to the archive. A card shows how often it was carried over.
+
 ## Running the Web App
 
 For everyday use, the server delivers the web app; see [Deployment](#deployment). While changing the app, install the dependencies and run the development server from this directory (`web/`):

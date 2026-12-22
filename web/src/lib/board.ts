@@ -30,9 +30,14 @@ export function formatDueDate(dueDate: string): string {
   });
 }
 
-/** A copy of the task with `dueDate` set, or with the key removed when it is empty. */
-export function withDueDate(task: Task, dueDate: string | undefined): Task {
-  const updated = { ...task, dueDate };
-  if (!dueDate) delete updated.dueDate;
+/** What the user fills in about a task. */
+export type TaskFields = Pick<Task, 'title' | 'description' | 'status' | 'contextId' | 'startDate' | 'dueDate' | 'goalId'>;
+
+/** A copy of the task with these fields. Optional ones that are empty are removed. */
+export function withFields<T extends object>(task: T, fields: TaskFields): T & TaskFields {
+  const updated = { ...task, ...fields };
+  for (const key of ['startDate', 'dueDate', 'goalId'] as const) {
+    if (!updated[key]) delete updated[key];
+  }
   return updated;
 }
