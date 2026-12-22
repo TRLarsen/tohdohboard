@@ -10,6 +10,8 @@ import { v4 as uuidv4 } from 'uuid';
 let lastSave: Promise<void> = Promise.resolve();
 let waitingSave: Promise<void> | null = null; // queued, not started yet
 
+let refreshing: Promise<void> | null = null; // queued or running
+
 // The board as last loaded from or saved to the server. What differs from it was changed here and
 // is not saved yet. Null until the first load succeeds.
 let synced: TohdohBoardData | null = null;
@@ -42,6 +44,7 @@ interface BoardState {
   board: () => TohdohBoardData;
   sync: () => Promise<void>;
   save: () => Promise<void>;
+  refresh: () => Promise<void>;
   dismissSaveNotice: () => void;
   addTask: (title: string, description: string, status: string, contextId: string) => Promise<void>;
   /** `openedAs` is the task as it was when the user started editing it. */
@@ -130,6 +133,26 @@ export const useStore = create<BoardState>((set, get) => ({
       lastSave = waitingSave;
     }
     return waitingSave;
+  },
+
+  // Picks up changes made elsewhere, and saves changes made here that couldn't be saved before.
+  refresh: () => {
+    if (get().loading) return Promise.resolve();
+    if (!refreshing) {
+      refreshing = lastSave.then(async () => {
+        try {
+          await get().sync();
+          if (!isEqual(get().board(), synced)) get().save();
+        } catch (error) {
+          // Not worth a message: nothing was lost, and the next save checks the version anyway.
+          console.error('Failed to refresh the board', error);
+        } finally {
+          refreshing = null;
+        }
+      });
+      lastSave = refreshing;
+    }
+    return refreshing;
   },
 
   dismissSaveNotice: () => set({ saveNotice: null }),

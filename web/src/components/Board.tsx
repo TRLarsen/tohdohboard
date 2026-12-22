@@ -37,6 +37,7 @@ export const Board: React.FC = () => {
     columns,
     loading, 
     loadData, 
+    refresh,
     moveTask, 
     addTask, 
     updateTask, 
@@ -80,6 +81,20 @@ export const Board: React.FC = () => {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  // Show changes from other devices when the user comes back. Switching tabs changes the
+  // visibility, switching windows only the focus.
+  useEffect(() => {
+    const onReturn = () => {
+      if (document.visibilityState === 'visible') refresh();
+    };
+    document.addEventListener('visibilitychange', onReturn);
+    window.addEventListener('focus', onReturn);
+    return () => {
+      document.removeEventListener('visibilitychange', onReturn);
+      window.removeEventListener('focus', onReturn);
+    };
+  }, [refresh]);
 
   if (loading) {
     return (
