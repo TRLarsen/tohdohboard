@@ -37,7 +37,8 @@
 //!
 //! # Code layout
 //!
-//! * [`models`]: the serde types of the board document.
+//! * [`tohdohboard_types`]: the types of the board document, shared with the server.
+//! * [`display`]: timestamps and positions.
 //! * [`storage`]: loading and saving it, plus the archive, on the server.
 //! * [`resolve`]: turning an id prefix into exactly one task.
 //! * [`archive`]: the `tohdoh archive` command group.
@@ -47,7 +48,7 @@
 #![warn(missing_docs)]
 
 mod archive;
-mod models;
+mod display;
 mod resolve;
 mod storage;
 #[cfg(test)]
@@ -55,9 +56,10 @@ mod test_server;
 
 use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
-use models::{Task, now, position_of, short_time};
+use display::{now, position_of, short_time};
 use resolve::resolve_prefix;
 use storage::{BoardChanged, Storage};
+use tohdohboard_types::{Column, Context, Task};
 use uuid::Uuid;
 use comfy_table::{Table, Color, Cell, Attribute};
 
@@ -243,7 +245,8 @@ fn run_with_retries(storage: &Storage, command: &Commands) -> Result<()> {
 /// Returns an error if storage fails or a command is invalid: unknown context
 /// or column id, no task matching the id prefix, or a duplicate context or column id.
 fn run(storage: &Storage, command: Commands) -> Result<()> {
-    let mut data = storage.load()?;
+    let (mut data, version) = storage.load()?;
+    let version = version.as_deref();
 
     match command {
         Commands::Add { title, context, status, due, description } => {
@@ -268,7 +271,7 @@ fn run(storage: &Storage, command: Commands) -> Result<()> {
 
             let title = task.title.clone();
             data.tasks.push(task);
-            storage.save(&data)?;
+            storage.save(&data, version)?;
             println!("Added task: {title}");
         }
         Commands::List { context, status } => {
@@ -333,7 +336,7 @@ fn run(storage: &Storage, command: Commands) -> Result<()> {
             }
             task.updated_at = now();
             let title = task.title.clone();
-            storage.save(&data)?;
+            storage.save(&data, version)?;
             println!("Moved task '{title}'");
         }
         Commands::Due { task_id, date } => {
@@ -342,7 +345,7 @@ fn run(storage: &Storage, command: Commands) -> Result<()> {
             task.due_date = Some(date).filter(|d| d != "none");
             task.updated_at = now();
             let (title, due) = (task.title.clone(), task.due_date.clone());
-            storage.save(&data)?;
+            storage.save(&data, version)?;
             match due {
                 Some(d) => println!("Task '{title}' is due {d}"),
                 None => println!("Cleared due date of '{title}'"),
@@ -351,7 +354,7 @@ fn run(storage: &Storage, command: Commands) -> Result<()> {
         Commands::Delete { task_id } => {
             let id = resolve_prefix(&data.tasks, &task_id)?;
             data.tasks.retain(|t| t.id != id);
-            storage.save(&data)?;
+            storage.save(&data, version)?;
             println!("Task deleted successfully.");
         }
         Commands::AddContext { name } => {
@@ -360,7 +363,7 @@ fn run(storage: &Storage, command: Commands) -> Result<()> {
                 bail!("Context with ID '{}' already exists.", id);
             }
 
-            let context = models::Context {
+            let context = Context {
                 id: id.clone(),
                 name,
                 position: Some((data.contexts.len() as i64 + 1).into()),
@@ -368,7 +371,7 @@ fn run(storage: &Storage, command: Commands) -> Result<()> {
             };
 
             data.contexts.push(context);
-            storage.save(&data)?;
+            storage.save(&data, version)?;
             println!("Context '{}' added successfully.", id);
         }
         Commands::AddColumn { name } => {
@@ -377,7 +380,7 @@ fn run(storage: &Storage, command: Commands) -> Result<()> {
                 bail!("Column with ID '{}' already exists.", id);
             }
 
-            let column = models::Column {
+            let column = Column {
                 id: id.clone(),
                 name,
                 position: Some((data.columns.len() as i64 + 1).into()),
@@ -385,7 +388,7 @@ fn run(storage: &Storage, command: Commands) -> Result<()> {
             };
 
             data.columns.push(column);
-            storage.save(&data)?;
+            storage.save(&data, version)?;
             println!("Column '{}' added successfully.", id);
         }
         Commands::Archive { command } => archive::run(storage, &data, command)?,

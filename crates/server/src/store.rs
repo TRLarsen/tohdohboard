@@ -11,8 +11,9 @@ use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use anyhow::{Context, Result};
+use anyhow::{Context as _, Result};
 use serde_json::{Value, json};
+use tohdohboard_types::{Column, Context, TohdohBoardData};
 
 /// File name of the board document.
 pub const DATA_FILE: &str = "data.json";
@@ -22,19 +23,33 @@ pub const ARCHIVE_FILE: &str = "archive.json";
 /// The board served when no `data.json` exists yet: no tasks, the contexts
 /// `work`, `school` and `projects`, and the columns `todo`, `doing` and `done`.
 pub fn default_board() -> Value {
-    json!({
-        "tasks": [],
-        "contexts": [
-            { "id": "work", "name": "Work", "position": 0 },
-            { "id": "school", "name": "School", "position": 1 },
-            { "id": "projects", "name": "Projects", "position": 2 }
+    let context = |id: &str, name: &str, position: i32| Context {
+        id: id.into(),
+        name: name.into(),
+        position: Some(position.into()),
+        extra: Default::default(),
+    };
+    let column = |id: &str, name: &str, position: i32| Column {
+        id: id.into(),
+        name: name.into(),
+        position: Some(position.into()),
+        extra: Default::default(),
+    };
+    let board = TohdohBoardData {
+        tasks: vec![],
+        contexts: vec![
+            context("work", "Work", 0),
+            context("school", "School", 1),
+            context("projects", "Projects", 2),
         ],
-        "columns": [
-            { "id": "todo", "name": "To Do", "position": 0 },
-            { "id": "doing", "name": "Doing", "position": 1 },
-            { "id": "done", "name": "Done", "position": 2 }
-        ]
-    })
+        columns: vec![
+            column("todo", "To Do", 0),
+            column("doing", "Doing", 1),
+            column("done", "Done", 2),
+        ],
+        extra: Default::default(),
+    };
+    serde_json::to_value(board).expect("a board is always valid JSON")
 }
 
 /// Hands out [`Board`] handles, one lock per board directory.
@@ -184,6 +199,24 @@ fn write_json(dir: &Path, name: &str, value: &Value) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn default_board_document() {
+        let expected = json!({
+            "tasks": [],
+            "contexts": [
+                { "id": "work", "name": "Work", "position": 0 },
+                { "id": "school", "name": "School", "position": 1 },
+                { "id": "projects", "name": "Projects", "position": 2 }
+            ],
+            "columns": [
+                { "id": "todo", "name": "To Do", "position": 0 },
+                { "id": "doing", "name": "Doing", "position": 1 },
+                { "id": "done", "name": "Done", "position": 2 }
+            ]
+        });
+        assert_eq!(default_board(), expected);
+    }
 
     #[test]
     fn missing_or_blank_file_is_default_board() {

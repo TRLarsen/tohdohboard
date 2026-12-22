@@ -10,12 +10,12 @@
 //! changed since it was loaded ([`BoardChanged`]). Servers that don't send
 //! versions have no such check: there the last writer wins.
 
-use crate::models::{ArchiveData, ArchivedTask, TohdohBoardData};
 use anyhow::{Context as AnyhowContext, Result, bail};
 use reqwest::StatusCode;
 use reqwest::header::{ETAG, IF_MATCH};
 use serde::de::DeserializeOwned;
 use std::env;
+use tohdohboard_types::{ArchiveData, ArchivedCount, ArchivedTask, RestoredCount, TaskIds, TohdohBoardData};
 
 /// The save was refused because the board has changed since it was loaded.
 /// Nothing was written.
@@ -64,29 +64,29 @@ impl Storage {
         Self { url }
     }
 
-    /// Reads the whole board document, with its version if the server sends one.
+    /// Reads the whole board document, and its version (the `ETag`) if the server
+    /// sends one. Pass the version to [`Storage::save`].
     ///
     /// # Errors
     ///
     /// Fails on network errors, a non-success HTTP status or unparseable JSON.
-    pub fn load(&self) -> Result<TohdohBoardData> {
+    pub fn load(&self) -> Result<(TohdohBoardData, Option<String>)> {
         let resp = get(&self.url, "board")?;
-        let etag = resp.headers().get(ETAG).and_then(|v| v.to_str().ok()).map(str::to_owned);
-        let data: TohdohBoardData = parse_json(resp, "board")?;
-        Ok(TohdohBoardData { etag, ..data })
+        let version = resp.headers().get(ETAG).and_then(|v| v.to_str().ok()).map(str::to_owned);
+        Ok((parse_json(resp, "board")?, version))
     }
 
     /// Writes the whole board document, on the condition that the board on the
-    /// server is still the version `data` was loaded from.
+    /// server is still at `version`, the one `data` was loaded with.
     ///
     /// # Errors
     ///
     /// Fails with [`BoardChanged`] if the board has changed since it was loaded.
     /// Also fails on network errors or any other non-success HTTP status.
-    pub fn save(&self, data: &TohdohBoardData) -> Result<()> {
+    pub fn save(&self, data: &TohdohBoardData, version: Option<&str>) -> Result<()> {
         let mut request = reqwest::blocking::Client::new().put(&self.url).json(data);
-        if let Some(etag) = &data.etag {
-            request = request.header(IF_MATCH, etag);
+        if let Some(version) = version {
+            request = request.header(IF_MATCH, version);
         }
         let resp = request.send().context("Failed to save data to remote server")?;
         if resp.status() == StatusCode::PRECONDITION_FAILED {
@@ -113,7 +113,8 @@ impl Storage {
     ///
     /// Same failure modes as [`Storage::load`].
     pub fn archive_tasks(&self, ids: &[String]) -> Result<usize> {
-        post_ids(&sibling_url(&self.url, "archive")?, ids, "archived")
+        let reply: ArchivedCount = post_ids(&sibling_url(&self.url, "archive")?, ids)?;
+        Ok(reply.archived)
     }
 
     /// Moves the archived tasks with these ids back to the board
@@ -124,7 +125,8 @@ impl Storage {
     ///
     /// Same failure modes as [`Storage::load`].
     pub fn archive_restore(&self, ids: &[String]) -> Result<usize> {
-        post_ids(&sibling_url(&self.url, "archive/restore")?, ids, "restored")
+        let reply: RestoredCount = post_ids(&sibling_url(&self.url, "archive/restore")?, ids)?;
+        Ok(reply.restored)
     }
 }
 
@@ -150,20 +152,15 @@ fn parse_json<T: DeserializeOwned>(resp: reqwest::blocking::Response, what: &str
         .with_context(|| format!("Failed to parse {what} JSON from remote server"))
 }
 
-/// `POST {"taskIds": ids}` to `url` and reads the count under `key` from the
-/// JSON reply (`{"archived": n}` / `{"restored": n}`).
-fn post_ids(url: &str, ids: &[String], key: &str) -> Result<usize> {
+/// Blocking `POST` of these task ids to `url`; returns the parsed reply.
+fn post_ids<T: DeserializeOwned>(url: &str, ids: &[String]) -> Result<T> {
     let resp = reqwest::blocking::Client::new()
         .post(url)
-        .json(&serde_json::json!({ "taskIds": ids }))
+        .json(&TaskIds { task_ids: ids.to_vec() })
         .send()
         .context("Failed to reach remote server")?;
     check_status(&resp)?;
-    let reply: serde_json::Value = resp.json().context("Failed to parse reply from remote server")?;
-    reply[key]
-        .as_u64()
-        .map(|n| n as usize)
-        .with_context(|| format!("Remote reply has no '{key}' count"))
+    parse_json(resp, "reply")
 }
 
 #[cfg(test)]
@@ -187,8 +184,8 @@ mod tests {
             reply("412 Precondition Failed", "", ""),
         ]);
         let st = Storage::remote(url);
-        let data = st.load().unwrap();
-        assert!(st.save(&data).unwrap_err().is::<BoardChanged>());
+        let (data, version) = st.load().unwrap();
+        assert!(st.save(&data, version.as_deref()).unwrap_err().is::<BoardChanged>());
 
         let save = requests.iter().nth(1).unwrap();
         assert!(save.starts_with("PUT /api/data"), "{save}");
@@ -200,7 +197,9 @@ mod tests {
     fn without_a_version_the_save_is_unconditional() {
         let (url, requests) = test_server::start(vec![reply("200 OK", "", BOARD), reply("200 OK", "", "")]);
         let st = Storage::remote(url);
-        st.save(&st.load().unwrap()).unwrap();
+        let (data, version) = st.load().unwrap();
+        assert_eq!(version, None);
+        st.save(&data, version.as_deref()).unwrap();
         let save = requests.iter().nth(1).unwrap();
         assert!(!save.to_lowercase().contains("if-match"), "{save}");
     }

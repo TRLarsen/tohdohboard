@@ -16,10 +16,13 @@ let refreshing: Promise<void> | null = null; // queued or running
 // is not saved yet. Null until the first load succeeds.
 let synced: TohdohBoardData | null = null;
 
+// A missing position counts as 0, as in the CLI.
+const byPosition = (a: { position?: number }, b: { position?: number }) => (a.position ?? 0) - (b.position ?? 0);
+
 const sorted = (data: TohdohBoardData): TohdohBoardData => ({
   ...data,
-  contexts: data.contexts.sort((a, b) => a.position - b.position),
-  columns: data.columns.sort((a, b) => a.position - b.position),
+  contexts: data.contexts.sort(byPosition),
+  columns: data.columns.sort(byPosition),
 });
 
 /** The parts of the board that this app shows and edits. */
@@ -250,13 +253,13 @@ export const useStore = create<BoardState>((set, get) => ({
       position: get().contexts.length,
     };
     
-    const updatedContexts = [...get().contexts, newContext].sort((a, b) => a.position - b.position);
+    const updatedContexts = [...get().contexts, newContext].sort(byPosition);
     set({ contexts: updatedContexts });
     await get().save();
   },
 
   updateContext: async (context) => {
-    const updatedContexts = get().contexts.map(c => c.id === context.id ? context : c).sort((a, b) => a.position - b.position);
+    const updatedContexts = get().contexts.map(c => c.id === context.id ? context : c).sort(byPosition);
     set({ contexts: updatedContexts });
     await get().save();
   },
@@ -272,7 +275,7 @@ export const useStore = create<BoardState>((set, get) => ({
     const updatedContexts = get().contexts.map(c => {
       const index = laneIds.indexOf(c.id);
       return { ...c, position: index !== -1 ? index : c.position };
-    }).sort((a, b) => a.position - b.position);
+    }).sort(byPosition);
     
     set({ contexts: updatedContexts });
     await get().save();
@@ -291,13 +294,13 @@ export const useStore = create<BoardState>((set, get) => ({
       position: get().columns.length,
     };
     
-    const updatedColumns = [...get().columns, newColumn].sort((a, b) => a.position - b.position);
+    const updatedColumns = [...get().columns, newColumn].sort(byPosition);
     set({ columns: updatedColumns });
     await get().save();
   },
 
   updateColumn: async (column) => {
-    const updatedColumns = get().columns.map(c => c.id === column.id ? column : c).sort((a, b) => a.position - b.position);
+    const updatedColumns = get().columns.map(c => c.id === column.id ? column : c).sort(byPosition);
     set({ columns: updatedColumns });
     await get().save();
   },
@@ -312,7 +315,7 @@ export const useStore = create<BoardState>((set, get) => ({
     const updatedColumns = get().columns.map(c => {
       const index = columnIds.indexOf(c.id);
       return { ...c, position: index !== -1 ? index : c.position };
-    }).sort((a, b) => a.position - b.position);
+    }).sort(byPosition);
     
     set({ columns: updatedColumns });
     await get().save();

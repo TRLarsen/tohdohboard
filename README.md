@@ -5,6 +5,7 @@ A minimalist, self-hosted Kanban board. Swimlanes are contexts (work, school, pr
 | Part | Directory | What it is |
 |---|---|---|
 | Server | [`crates/server`](crates/server) | Rust and Axum. Stores the board as JSON files and serves the API on port 3001 |
+| Types | [`crates/types`](crates/types) | Rust. The data the other three exchange; the web app's TypeScript types are generated from it |
 | CLI | [`crates/cli`](crates/cli) | Rust. The `tohdoh` command |
 | Web app | [`web`](web) | Next.js and TypeScript. The board in a browser, on port 3000 |
 

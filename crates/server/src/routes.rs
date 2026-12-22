@@ -8,8 +8,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::Utc;
-use serde::Deserialize;
 use serde_json::{Value, json};
+use tohdohboard_types::{ArchivedCount, RestoredCount, TaskIds};
 use tower_http::cors::{Any, CorsLayer};
 
 use crate::AppState;
@@ -160,17 +160,12 @@ async fn get_archive(board: Board) -> Result<Json<Value>, AppError> {
     Ok(Json(json!({ "tasks": tasks })))
 }
 
-/// Request body of the archive and restore endpoints.
-#[derive(Debug, Deserialize)]
-struct TaskIds {
-    /// Ids of the tasks to move.
-    #[serde(rename = "taskIds")]
-    task_ids: Vec<String>,
-}
-
 /// `POST /api/archive`: moves the given tasks off the board into the archive.
-async fn post_archive(board: Board, Json(body): Json<TaskIds>) -> Result<Json<Value>, AppError> {
-    let n = board
+async fn post_archive(
+    board: Board,
+    Json(body): Json<TaskIds>,
+) -> Result<Json<ArchivedCount>, AppError> {
+    let count = board
         .with_files(move |files| {
             let mut doc = files.read_board()?;
             let mut archived = files.read_archive()?;
@@ -182,12 +177,15 @@ async fn post_archive(board: Board, Json(body): Json<TaskIds>) -> Result<Json<Va
             Ok(n)
         })
         .await?;
-    Ok(Json(json!({ "archived": n })))
+    Ok(Json(ArchivedCount { archived: count }))
 }
 
 /// `POST /api/archive/restore`: moves the given tasks back onto the board.
-async fn post_restore(board: Board, Json(body): Json<TaskIds>) -> Result<Json<Value>, AppError> {
-    let n = board
+async fn post_restore(
+    board: Board,
+    Json(body): Json<TaskIds>,
+) -> Result<Json<RestoredCount>, AppError> {
+    let count = board
         .with_files(move |files| {
             let mut doc = files.read_board()?;
             let mut archived = files.read_archive()?;
@@ -200,5 +198,5 @@ async fn post_restore(board: Board, Json(body): Json<TaskIds>) -> Result<Json<Va
             Ok(n)
         })
         .await?;
-    Ok(Json(json!({ "restored": n })))
+    Ok(Json(RestoredCount { restored: count }))
 }

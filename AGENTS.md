@@ -1,13 +1,13 @@
 # TohdohBoard
 
-- `crates/server`: Rust/Axum server, the single source of truth. `crates/cli`: the `tohdoh` command. `web`: Next.js app; read `web/AGENTS.md` before changing it.
-- The board format is currently defined in both `crates/cli/src/models.rs` and `web/src/types/index.ts`, and the server stores it as untyped JSON. Change them together, in one pull request.
+- `crates/types`: the data that the server, CLI and web app exchange. `crates/server`: Rust/Axum server, the single source of truth. `crates/cli`: the `tohdoh` command. `web`: Next.js app; read `web/AGENTS.md` before changing it.
+- `web/src/types/index.ts` is generated. After changing `crates/types`, run `UPDATE_TYPES=1 cargo test -p tohdohboard-types` and commit the result; a test fails if you forget. The server stores the board as untyped JSON.
 - Clients save the whole board. Always keep fields you don't know about, and send the board's version (`If-Match`), or you will erase someone's data.
 - `cargo fmt` is not applied to the existing code. Don't reformat files as part of another change.
 
 ## Direction
 
-The server should own all data and rules. A `crates/types` library will hold only data types and API requests, used by the server and CLI, with the web app's TypeScript types generated from it. New features get their own API actions instead of whole-board saves.
+The server should own all data and rules. `crates/types` holds only data types and API requests, no rules. New features get their own API actions instead of whole-board saves.
 
 ## Checks
 

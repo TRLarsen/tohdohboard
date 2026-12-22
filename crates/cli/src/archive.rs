@@ -6,13 +6,14 @@
 //! here: the server sweeps old done tasks itself, as configured in its
 //! `config.toml`; the CLI only archives what you ask it to.
 
-use crate::models::{TohdohBoardData, short_time};
+use crate::display::short_time;
 use crate::resolve::resolve_prefix;
 use crate::storage::Storage;
 use anyhow::{Result, bail};
 use clap::Subcommand;
 use comfy_table::{Attribute, Cell, Color, Table};
 use std::collections::HashSet;
+use tohdohboard_types::{Task, TohdohBoardData};
 
 /// Subcommands of `tohdoh archive`.
 #[derive(Subcommand, Clone)]
@@ -115,7 +116,7 @@ pub fn run(storage: &Storage, board: &TohdohBoardData, command: ArchiveCommand) 
 /// Resolves every prefix to one task id (see [`resolve_prefix`]), dropping
 /// duplicates. Fails on the first bad prefix, before anything is changed.
 fn resolve_all<'a>(
-    tasks: impl Iterator<Item = &'a crate::models::Task> + Clone,
+    tasks: impl Iterator<Item = &'a Task> + Clone,
     prefixes: &[String],
 ) -> Result<Vec<String>> {
     let mut seen = HashSet::new();
