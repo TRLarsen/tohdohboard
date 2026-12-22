@@ -27,7 +27,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-LATEST_URL = "https://api.github.com/repos/TRLarsen/tohdohboard/releases/latest"
+API = "https://api.github.com/repos/TRLarsen/tohdohboard"
+WORKFLOW = ".github/workflows/ci.yml"
 ASSET = "tohdohboard-linux-x86_64.tar.gz"
 ROOT = Path("/opt/tohdohboard")
 UNIT_DIR = Path("/etc/systemd/system")
@@ -52,10 +53,26 @@ User={user}
 ExecStart={root}/current/tohdohboard-server
 Restart=always
 RestartSec=2
-ProtectSystem=full
-ProtectHome=read-only
+# If a bad version ever gets in, it should reach the board and little else: no
+# other files in /home, nothing writable, and no local sockets such as Docker's.
+ProtectHome=tmpfs
+BindReadOnlyPaths={config_dir}
+BindPaths={data_dir}
+ProtectSystem=strict
 ReadWritePaths={data_dir}
+RestrictAddressFamilies=AF_INET AF_INET6
 PrivateTmp=true
+PrivateDevices=true
+ProtectProc=invisible
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictNamespaces=true
+RestrictSUIDSGID=true
+LockPersonality=true
+CapabilityBoundingSet=
+SystemCallFilter=@system-service
 NoNewPrivileges=true
 
 [Install]
@@ -135,9 +152,13 @@ def fetch(url, accept):
         return response.read()
 
 
+def github(path):
+    return json.loads(fetch(API + path, "application/vnd.github+json"))
+
+
 def latest_release():
     try:
-        release = json.loads(fetch(LATEST_URL, "application/vnd.github+json"))
+        release = github("/releases/latest")
     except urllib.error.HTTPError as e:
         if e.code == 404:
             raise DeployError(
@@ -148,9 +169,41 @@ def latest_release():
     except urllib.error.URLError as e:
         raise DeployError(f"cannot reach GitHub: {e.reason}") from e
     tag = release["tag_name"]
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", tag):
+    if not re.fullmatch(r"build-[0-9]+", tag):
         raise DeployError(f"unexpected release name {tag!r}")
     return release
+
+
+def build_number(tag):
+    return int(tag.removeprefix("build-"))
+
+
+def built_from_main(tag, digest):
+    """Whether this repository's workflow built the file from a commit on main.
+
+    Anyone who can push a branch can also publish a release, by hand or from a
+    workflow on that branch. They can't add an artifact to a run on main.
+    """
+    artifacts = github(f"/actions/artifacts?name={ASSET}&per_page=100")["artifacts"]
+    main = None
+    for artifact in artifacts:
+        if artifact.get("digest") != digest:
+            continue
+        run = github(f"/actions/runs/{int(artifact['workflow_run']['id'])}")
+        if (
+            run["path"] != WORKFLOW
+            or run["event"] != "push"
+            or run["head_branch"] != "main"
+            or run["run_number"] != build_number(tag)
+        ):
+            continue
+        # A tag called "main" would pass the checks above, so also make sure
+        # that the commit is part of the branch.
+        main = main or github("/branches/main")["commit"]["sha"]
+        compared = github(f"/compare/{main}...{run['head_sha']}")
+        if compared["status"] in ("identical", "behind"):
+            return True
+    return False
 
 
 def download(release):
@@ -165,6 +218,10 @@ def download(release):
     digest = "sha256:" + hashlib.sha256(data).hexdigest()
     if asset.get("digest") != digest:
         raise DeployError("the download does not match its checksum")
+    if not built_from_main(release["tag_name"], digest):
+        raise DeployError(
+            f"{release['tag_name']} was not built from main, so it was not installed"
+        )
 
     unpacked = ROOT / "releases" / ".unpacking"
     shutil.rmtree(unpacked, ignore_errors=True)
@@ -251,6 +308,8 @@ def update(settings):
     previous = current_release()
     if previous and previous.name == tag:
         return True
+    if previous and build_number(tag) < build_number(previous.name):
+        raise DeployError(f"{tag} is older than {previous.name}; not going back")
     failed = ROOT / "failed"
     if failed.exists() and failed.read_text().strip() == tag:
         log(f"skipping {tag}, which failed before; delete {failed} to retry it")
@@ -342,7 +401,12 @@ def install(settings):
     if not settings.data_dir.exists():
         settings.data_dir.mkdir(parents=True)
         os.chown(settings.data_dir, settings.uid, settings.gid)
-    values = {"user": settings.user, "root": ROOT, "data_dir": settings.data_dir}
+    values = {
+        "user": settings.user,
+        "root": ROOT,
+        "data_dir": settings.data_dir,
+        "config_dir": settings.config.parent,
+    }
     set_web_dir(settings)
     unit.write_text(SERVICE_UNIT.format(**values))
     (UNIT_DIR / UPDATE_SERVICE).write_text(UPDATE_UNIT.format(**values))

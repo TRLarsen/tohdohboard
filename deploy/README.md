@@ -2,13 +2,13 @@
 
 Every merge to `main` that passes the checks publishes a [release](https://github.com/TRLarsen/tohdohboard/releases) with the server and the built web app. A systemd timer on your server looks for a new one every 5 minutes, so nothing connects in to your server and pull requests never run on it.
 
-For each new release, [`tohdoh_deploy.py`](tohdoh_deploy.py) checks the download, stops the server, backs up the board, starts the new version and checks that it responds. If it doesn't, the script goes back to the previous version and skips that release from then on.
+For each new release, [`tohdoh_deploy.py`](tohdoh_deploy.py) checks that the download was built from `main`, stops the server, backs up the board, starts the new version and checks that it responds. If it doesn't, the script goes back to the previous version and skips that release from then on.
 
 ## Install
 
 Needs Ubuntu 24.04 on x86-64. Rust and Node.js aren't needed on the server.
 
-1. While this repository is private, create a [fine-grained token](https://github.com/settings/personal-access-tokens/new) that can only read this repository's contents, and save it on the server:
+1. While this repository is private, create a [fine-grained token](https://github.com/settings/personal-access-tokens/new) for this repository with read-only access to **Contents** and **Actions**, and save it on the server:
 
    ```bash
    sudo mkdir -p /etc/tohdohboard
@@ -38,6 +38,12 @@ The board is then at `http://<your-server>:3001`. The installer:
 - sets `web_dir` in `~/.config/tohdohboard/config.toml`.
 
 If the first release doesn't start, it puts the previous service and config back.
+
+## Security
+
+- **Only builds from `main` are installed.** Anyone who can push a branch could publish a release, so the script asks GitHub which workflow run built the file, and refuses it unless that was a push to `main`. It also refuses to go back to an older build.
+- **The server is boxed in.** It runs as your user, but sees nothing in `/home` except the board and its config, and can change only the board. It can still use the network, like any server. The updater itself runs as root, because it installs files and restarts the service.
+- **Your protection is what gets into `main`.** Code merged there runs on your server minutes later, including its dependencies. Protect your GitHub account with two-factor authentication, and keep requiring pull requests and passing checks.
 
 ## Everyday use
 

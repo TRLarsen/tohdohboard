@@ -78,6 +78,8 @@ class DeployTest(unittest.TestCase):
         self.systemctl = FakeSystemctl(self.units)
         self.addCleanup(self.systemctl, "stop")
         self.release = None
+        self.run = {}
+        self.compared = "behind"
         account = mock.Mock(
             pw_uid=os.getuid(), pw_gid=os.getgid(), pw_dir=str(self.base / "home")
         )
@@ -89,6 +91,7 @@ class DeployTest(unittest.TestCase):
             (deploy, "systemctl", self.systemctl),
             (deploy, "latest_release", lambda: self.release),
             (deploy, "fetch", lambda url, accept: self.archive),
+            (deploy, "github", self.github),
             (deploy, "log", lambda message: None),
             (deploy.platform, "machine", lambda: "x86_64"),
             (deploy.pwd, "getpwnam", lambda user: account),
@@ -112,6 +115,23 @@ class DeployTest(unittest.TestCase):
         digest = "sha256:" + hashlib.sha256(self.archive).hexdigest()
         asset = {"name": deploy.ASSET, "url": "asset", "digest": digest}
         self.release = {"tag_name": tag, "assets": [asset]}
+        self.artifact = {"digest": digest, "workflow_run": {"id": 7}}
+        self.run = {
+            "path": deploy.WORKFLOW,
+            "event": "push",
+            "head_branch": "main",
+            "run_number": int(tag.removeprefix("build-")),
+            "head_sha": "abc",
+        }
+
+    def github(self, path):
+        if path.startswith("/actions/artifacts?"):
+            return {"artifacts": [self.artifact]}
+        return {
+            "/actions/runs/7": self.run,
+            "/branches/main": {"commit": {"sha": "def"}},
+            "/compare/def...abc": {"status": self.compared},
+        }[path]
 
     def settings(self):
         return deploy.Settings("someone")
@@ -165,6 +185,37 @@ class DeployTest(unittest.TestCase):
         with self.assertRaises(deploy.DeployError):
             deploy.update(self.settings())
         self.assertEqual(self.served(), "build-1")
+
+    def test_only_builds_from_main_are_installed(self):
+        self.publish("build-1")
+        deploy.install(self.settings())
+        for change in (
+            {"event": "pull_request"},
+            {"head_branch": "other"},
+            {"path": ".github/workflows/other.yml"},
+            {"run_number": 9},
+            {"compared": "ahead"},  # a tag called main, on another commit
+            {"compared": "diverged"},
+            {"digest": "sha256:0"},  # published without an artifact
+        ):
+            with self.subTest(change):
+                self.publish("build-2")
+                self.compared = change.pop("compared", "behind")
+                self.artifact.update(
+                    {k: change.pop(k) for k in ("digest",) if k in change}
+                )
+                self.run.update(change)
+                with self.assertRaisesRegex(deploy.DeployError, "not built from main"):
+                    deploy.update(self.settings())
+                self.assertEqual(self.served(), "build-1")
+
+    def test_an_older_release_is_not_installed(self):
+        self.publish("build-10")
+        deploy.install(self.settings())
+        self.publish("build-9")
+        with self.assertRaisesRegex(deploy.DeployError, "older"):
+            deploy.update(self.settings())
+        self.assertEqual(self.served(), "build-10")
 
     def test_failed_first_install_restores_the_old_setup(self):
         old_server = self.base / "old-server"
