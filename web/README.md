@@ -5,6 +5,10 @@ A minimalist 2D Kanban board for task management, built with Next.js (App Router
 ## Overview
 TohdohBoard is a flexible task management tool that organizes tasks into both Swimlanes (Contexts) and Columns (Statuses), creating a 2D matrix.
 
+## Collapsing Swimlanes
+
+Click the arrow next to a swimlane's name to collapse it. Collapsed swimlanes are remembered per device, not on the board.
+
 ## Running the Web App
 
 First, run the development server:

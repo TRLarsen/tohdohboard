@@ -29,6 +29,17 @@ const NEVER_LOADED = "Your last change wasn't saved because the board hadn't loa
 const refusedNotice = (items: string[]) =>
   `Also changed on another device: ${items.join(', ')}. Your change there wasn't saved. This is the latest version; please make your change again.`;
 
+// Which swimlanes are collapsed is a view preference of this device, so it is not part of the board.
+const COLLAPSED_LANES_KEY = 'tohdohboard-collapsed-lanes';
+
+function readCollapsedLanes(): string[] {
+  try {
+    return typeof window === 'undefined' ? [] : JSON.parse(localStorage.getItem(COLLAPSED_LANES_KEY) || '[]');
+  } catch {
+    return [];
+  }
+}
+
 interface BoardState {
   tasks: Task[];
   contexts: Context[];
@@ -37,6 +48,7 @@ interface BoardState {
   /** Tells the user that a change was not saved. */
   saveNotice: string | null;
   editMode: boolean;
+  collapsedLanes: string[];
   
   // Actions
   setEditMode: (editMode: boolean) => void;
@@ -61,6 +73,8 @@ interface BoardState {
   updateColumn: (column: Column) => Promise<void>;
   deleteColumn: (columnId: string) => Promise<void>;
   updateColumnOrder: (columnIds: string[]) => Promise<void>;
+
+  toggleLaneCollapsed: (contextId: string) => void;
 }
 
 export const useStore = create<BoardState>((set, get) => ({
@@ -70,6 +84,7 @@ export const useStore = create<BoardState>((set, get) => ({
   loading: true,
   saveNotice: null,
   editMode: false,
+  collapsedLanes: readCollapsedLanes(),
 
   setEditMode: (editMode) => set({ editMode }),
 
@@ -278,5 +293,18 @@ export const useStore = create<BoardState>((set, get) => ({
     
     set({ columns: updatedColumns });
     await get().save();
+  },
+
+  toggleLaneCollapsed: (contextId) => {
+    const collapsed = get().collapsedLanes;
+    const updated = collapsed.includes(contextId)
+      ? collapsed.filter(id => id !== contextId)
+      : [...collapsed, contextId];
+    set({ collapsedLanes: updated });
+    try {
+      localStorage.setItem(COLLAPSED_LANES_KEY, JSON.stringify(updated));
+    } catch {
+      // Storage unavailable (e.g. private mode): keep the in-memory state only.
+    }
   },
 }));
