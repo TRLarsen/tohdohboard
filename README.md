@@ -1,0 +1,51 @@
+# TohdohBoard
+
+A minimalist, self-hosted Kanban board. Swimlanes are contexts (work, school, projects) and columns are statuses (to do, doing, done). The same board can be used from a browser or a terminal.
+
+| Part | Directory | What it is |
+|---|---|---|
+| Server | [`crates/server`](crates/server) | Rust and Axum. Stores the board as JSON files and serves the API on port 3001 |
+| CLI | [`crates/cli`](crates/cli) | Rust. The `tohdoh` command |
+| Web app | [`web`](web) | Next.js and TypeScript. The board in a browser, on port 3000 |
+
+There is no built-in authentication. Run it only on a trusted network such as Tailscale; see the [server README](crates/server#security--firewall-recommendations).
+
+## Getting started
+
+Needs a recent stable Rust (`rustup`) and Node.js 22.18 or newer. In one terminal, start the server:
+
+```bash
+cargo run -p tohdohboard-server
+```
+
+In another, start the web app and open <http://localhost:3000>:
+
+```bash
+cd web
+npm ci
+npm run dev
+```
+
+Install the CLI and point it at the server:
+
+```bash
+cargo install --path crates/cli
+export TOHDOH_URL="http://localhost:3001/api/data"
+tohdoh list
+```
+
+Each part's README covers configuration and permanent setup.
+
+## Checks
+
+Every pull request runs these:
+
+```bash
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked --workspace
+cd web && npm run lint && npm test && npm run build
+```
+
+## History
+
+This repository combines `tohdohboard-backend`, `tohdohboard-cli` and `tohdohboard-web`, with their history. Older pull requests are in those repositories.

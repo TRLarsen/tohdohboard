@@ -3,12 +3,14 @@
 A local REST API backend for the TohdohBoard ecosystem, built with Rust and Axum.
 
 ## Overview
-This server allows the `tohdohboard-web` and `tohdohboard-cli` clients to sync state using a single source of truth. It reads and writes the shared `schema.json` compliant data to the local disk.
+This server allows the [web app](../../web) and the [CLI](../cli) to sync state using a single source of truth. It reads and writes the board as JSON files on the local disk.
 
 ## Running Locally
 
+From the top of the repository:
+
 ```bash
-cargo run
+cargo run -p tohdohboard-server
 ```
 
 By default, the server runs on `0.0.0.0:3001` and is accessible across your Tailnet.
@@ -23,7 +25,7 @@ than fall back to the defaults. Every key is documented in
 [`config.example.toml`](config.example.toml); unknown keys are an error.
 
 ```bash
-TOHDOH_CONFIG=./config.toml cargo run
+TOHDOH_CONFIG=./config.toml cargo run -p tohdohboard-server
 ```
 
 If `data.json` or `archive.json` exists but is not valid JSON, the server
@@ -68,7 +70,7 @@ with a stale copy cannot bring it back; restore it instead.
 The source is documented with Rustdoc, including private items. Build and open the docs with:
 
 ```bash
-cargo doc --no-deps --document-private-items --open
+cargo doc -p tohdohboard-server --no-deps --document-private-items --open
 ```
 
 ## Security & Firewall Recommendations
@@ -90,8 +92,8 @@ For a stable and secure production setup, it is recommended to run the server as
 ### 1. Build the Binary
 First, compile the production-ready binary:
 ```bash
-cd tohdohboard-backend
-cargo build --release
+cd tohdohboard
+cargo build --release -p tohdohboard-server
 ```
 
 ### 2. Configure the Service
@@ -105,10 +107,10 @@ After=network.target
 [Service]
 Type=simple
 User=your-username
-# Replace with the actual absolute path to your backend directory
-WorkingDirectory=/home/your-username/Applications/tohdohboard-backend
+# Replace with the actual absolute path to your clone of this repository
+WorkingDirectory=/home/your-username/Applications/tohdohboard
 # Point directly to the binary to avoid build overhead or permission issues
-ExecStart=/home/your-username/Applications/tohdohboard-backend/target/release/tohdohboard-server
+ExecStart=/home/your-username/Applications/tohdohboard/target/release/tohdohboard-server
 Restart=always
 
 # Security Hardening
@@ -135,4 +137,4 @@ sudo systemctl enable tohdohboard-server
 sudo systemctl start tohdohboard-server
 ```
 
-*Note: If you update the code via git pull, you must rebuild with `cargo build --release` and then run `sudo systemctl restart tohdohboard-server`.*
+*Note: If you update the code via git pull, you must rebuild with `cargo build --release -p tohdohboard-server` and then run `sudo systemctl restart tohdohboard-server`.*
