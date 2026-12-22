@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { Task, Context, Column, TohdohBoardData } from '@/types';
 import { httpStorageProvider as storageProvider } from '@/lib/storage/HttpStorageProvider';
+import { isEqual, mergeBoards } from '@/lib/mergeBoards';
 import { BoardChangedError } from '@/lib/storage/StorageProvider';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -9,20 +10,28 @@ import { v4 as uuidv4 } from 'uuid';
 let lastSave: Promise<void> = Promise.resolve();
 let waitingSave: Promise<void> | null = null; // queued, not started yet
 
-const boardState = (data: TohdohBoardData) => ({
+// The board as last loaded from or saved to the server. What differs from it was changed here and
+// is not saved yet. Null until the first load succeeds.
+let synced: TohdohBoardData | null = null;
+
+const sorted = (data: TohdohBoardData): TohdohBoardData => ({
   tasks: data.tasks,
   contexts: data.contexts.sort((a, b) => a.position - b.position),
   columns: data.columns.sort((a, b) => a.position - b.position),
-  loaded: true,
 });
+
+const EMPTY: TohdohBoardData = { tasks: [], contexts: [], columns: [] };
+
+const SAVE_FAILED = "Your last change couldn't be saved. The app will try again with your next change.";
+const NEVER_LOADED = "Your last change wasn't saved because the board hadn't loaded. This is the latest board; please make your change again.";
+const refusedNotice = (items: string[]) =>
+  `Also changed on another device: ${items.join(', ')}. Your change there wasn't saved. This is the latest version; please make your change again.`;
 
 interface BoardState {
   tasks: Task[];
   contexts: Context[];
   columns: Column[];
   loading: boolean;
-  /** True once the board was loaded from the server. */
-  loaded: boolean;
   /** Tells the user that a change was not saved. */
   saveNotice: string | null;
   editMode: boolean;
@@ -30,10 +39,13 @@ interface BoardState {
   // Actions
   setEditMode: (editMode: boolean) => void;
   loadData: () => Promise<void>;
+  board: () => TohdohBoardData;
+  sync: () => Promise<void>;
   save: () => Promise<void>;
   dismissSaveNotice: () => void;
   addTask: (title: string, description: string, status: string, contextId: string) => Promise<void>;
-  updateTask: (task: Task) => Promise<void>;
+  /** `openedAs` is the task as it was when the user started editing it. */
+  updateTask: (task: Task, openedAs?: Task) => Promise<void>;
   deleteTask: (taskId: string) => Promise<void>;
   moveTask: (taskId: string, status: string, contextId: string) => Promise<void>;
   
@@ -53,7 +65,6 @@ export const useStore = create<BoardState>((set, get) => ({
   contexts: [],
   columns: [],
   loading: true,
-  loaded: false,
   saveNotice: null,
   editMode: false,
 
@@ -62,42 +73,58 @@ export const useStore = create<BoardState>((set, get) => ({
   loadData: async () => {
     set({ loading: true });
     try {
-      const data = await storageProvider.getData();
-      set({ ...boardState(data), loading: false });
+      synced = sorted(await storageProvider.getData());
+      set({ ...synced, loading: false });
     } catch (error) {
       console.error('Failed to load data from server, falling back to empty state', error);
       set({ loading: false });
     }
   },
 
+  board: () => {
+    const { tasks, contexts, columns } = get();
+    return { tasks, contexts, columns };
+  },
+
+  // Loads the latest board and reapplies the changes made here that are not saved yet. Must run
+  // inside the save queue, so that it can't overlap a save.
+  sync: async () => {
+    const latest = sorted(await storageProvider.getData());
+    const local = get().board();
+    if (synced) {
+      const { board, refused } = mergeBoards(synced, local, latest);
+      set({ ...board, ...(refused.length > 0 && { saveNotice: refusedNotice(refused) }) });
+    } else {
+      // Without a loaded board there is nothing to compare with.
+      set({ ...latest, ...(!isEqual(local, EMPTY) && { saveNotice: NEVER_LOADED }) });
+    }
+    synced = latest;
+  },
+
   // Sends the board as it is when the save starts, so changes made while it waits are included
   // and don't need a save of their own.
-  //
-  // If our copy is out of date, the change is given up and the latest board shown instead. The
-  // same goes for a board that never loaded: saving it would replace the real one.
   save: () => {
     if (!waitingSave) {
       waitingSave = lastSave.then(async () => {
         waitingSave = null;
-        const { tasks, contexts, columns, loaded } = get();
         try {
-          if (!loaded) throw new BoardChangedError();
-          await storageProvider.saveData({ tasks, contexts, columns });
-        } catch {
-          try {
-            const latest = await storageProvider.getData();
-            set({
-              ...boardState(latest),
-              saveNotice:
-                "Your last change wasn't saved because this page was out of date. This is the latest board; please make your change again.",
-            });
-          } catch (error) {
-            console.error('Failed to reload the board', error);
-            set({
-              saveNotice:
-                "Your last change wasn't saved, and the latest board couldn't be loaded. Check your connection and reload the page.",
-            });
+          // Never save a board that didn't load: it would replace the real one.
+          if (!synced) await get().sync();
+          for (let attempt = 0; !isEqual(get().board(), synced); attempt++) {
+            const board = get().board();
+            try {
+              await storageProvider.saveData(board);
+              synced = board;
+              break;
+            } catch (error) {
+              if (!(error instanceof BoardChangedError) || attempt === 4) throw error;
+              await get().sync();
+            }
           }
+          if (get().saveNotice === SAVE_FAILED) set({ saveNotice: null });
+        } catch (error) {
+          console.error('Failed to save the board', error);
+          set({ saveNotice: SAVE_FAILED });
         }
       });
       lastSave = waitingSave;
@@ -123,7 +150,12 @@ export const useStore = create<BoardState>((set, get) => ({
     await get().save();
   },
 
-  updateTask: async (task) => {
+  updateTask: async (task, openedAs) => {
+    // The latest board may have arrived while the user was editing.
+    if (openedAs && !isEqual(get().tasks.find(t => t.id === task.id), openedAs)) {
+      set({ saveNotice: refusedNotice([`“${openedAs.title}”`]) });
+      return;
+    }
     const updatedTask = { ...task, updatedAt: new Date().toISOString() };
     const updatedTasks = get().tasks.map(t => t.id === task.id ? updatedTask : t);
     set({ tasks: updatedTasks });

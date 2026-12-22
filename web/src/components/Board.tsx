@@ -166,7 +166,7 @@ export const Board: React.FC = () => {
 
   const handleSaveTask = (title: string, description: string, status: string, contextId: string) => {
     if (selectedTask) {
-      updateTask({ ...selectedTask, title, description, status, contextId });
+      updateTask({ ...selectedTask, title, description, status, contextId }, selectedTask);
     } else {
       addTask(title, description, status, contextId);
     }
@@ -179,7 +179,9 @@ export const Board: React.FC = () => {
 
   const handleSaveContext = (name: string, context?: Context) => {
     if (context) {
-      updateContext({ ...context, name });
+      // Its position may have changed while the user was editing the name.
+      const current = contexts.find(c => c.id === context.id) ?? context;
+      updateContext({ ...current, name });
     } else {
       addContext(name);
     }
