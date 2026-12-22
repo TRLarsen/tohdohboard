@@ -10,7 +10,7 @@ export class BoardChangedError extends Error {
 
 export interface StorageProvider {
   getData(): Promise<TohdohBoardData>;
-  /** Throws BoardChangedError if saving would overwrite changes made elsewhere. */
+  /** Throws if the board was not saved: BoardChangedError if it has changed since it was loaded. */
   saveData(data: TohdohBoardData): Promise<void>;
   
   getTasks(): Promise<Task[]>;

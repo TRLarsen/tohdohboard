@@ -26,26 +26,21 @@ export class HttpStorageProvider implements StorageProvider {
   }
 
   async saveData(data: TohdohBoardData): Promise<void> {
-    try {
-      const response = await fetch(this.getApiUrl(), {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(this.version && { 'If-Match': this.version }),
-        },
-        body: JSON.stringify(data),
-      });
-      if (response.status === 412) {
-        throw new BoardChangedError();
-      }
-      if (!response.ok) {
-        throw new Error(`Failed to save data: ${response.statusText}`);
-      }
-      this.version = response.headers.get('ETag') ?? this.version;
-    } catch (error) {
-      if (error instanceof BoardChangedError) throw error;
-      console.error('Error saving to backend:', error);
+    const response = await fetch(this.getApiUrl(), {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(this.version && { 'If-Match': this.version }),
+      },
+      body: JSON.stringify(data),
+    });
+    if (response.status === 412) {
+      throw new BoardChangedError();
     }
+    if (!response.ok) {
+      throw new Error(`Failed to save data: ${response.statusText}`);
+    }
+    this.version = response.headers.get('ETag') ?? this.version;
   }
 
   async getTasks(): Promise<Task[]> {

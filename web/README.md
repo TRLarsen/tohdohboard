@@ -26,7 +26,7 @@ To access the web app from other devices in your Tailnet:
 
 ## Editing on Several Devices
 
-If the board was changed on another device since you loaded it, your next change is not saved. The app shows a message and loads the latest board, so you can make the change again. This needs a backend that sends board versions; with an older one, the last save wins.
+If the board was changed on another device since you loaded it, the app loads the latest board and reapplies your change to it. Only if both devices changed the same task (or both changed the swimlanes, or the columns) is your change not saved; the app then says so and shows the latest version. This needs a backend that sends board versions; with an older one, the last save wins.
 
 ## Security Notice
 
