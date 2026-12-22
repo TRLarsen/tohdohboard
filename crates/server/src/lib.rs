@@ -1,6 +1,6 @@
 //! TohdohBoard backend: a small HTTP server that stores a task board.
 //!
-//! The `tohdohboard-web` and `tohdohboard-cli` clients use this server as
+//! The web app and the CLI use this server as
 //! their single source of truth. The board is one JSON document (`tasks`,
 //! `contexts` and `columns`) that clients replace as a whole. The server keeps
 //! it as untyped JSON so fields it does not know about survive a round trip.

@@ -10,8 +10,8 @@ Manage your TohdohBoard tasks natively from the command line using this fast, co
 To use the `tohdoh` command from anywhere in your terminal:
 
 ```bash
-cd tohdohboard-cli
-cargo install --path .
+cd tohdohboard
+cargo install --path crates/cli
 ```
 
 *Make sure your cargo bin directory (usually `~/.cargo/bin`) is in your `$PATH`.*
@@ -38,10 +38,10 @@ Fields the CLI does not know about (added by other clients) are preserved when i
 ## Building and Running Locally
 
 ```bash
-cargo build --release
+cargo build --release -p tohdohboard-cli
 ```
 
-The binary will be located in `target/release/tohdoh`.
+The binary will be located in `target/release/tohdoh` at the top of the repository.
 
 ## Usage
 
@@ -76,5 +76,5 @@ Contexts and columns are referred to by their **id** (e.g. `work`, `todo`), not 
 The source is documented with Rustdoc, including private items. To build and open it:
 
 ```bash
-cargo doc --no-deps --document-private-items --open
+cargo doc -p tohdohboard-cli --no-deps --document-private-items --open
 ```

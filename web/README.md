@@ -22,9 +22,10 @@ A task can have an optional due date, set in its dialog. The card shows it as a 
 
 ## Running the Web App
 
-First, run the development server:
+Install the dependencies and run the development server from this directory (`web/`):
 
 ```bash
+npm ci
 npm run dev
 ```
 
@@ -35,7 +36,7 @@ Open [http://localhost:3000](http://localhost:3000) with your browser to see the
 The web app is configured to dynamically connect to the TohdohBoard backend at your server's current IP address (port 3001).
 
 To access the web app from other devices in your Tailnet:
-1. Ensure the **TohdohBoard Backend** is running on your server.
+1. Ensure the **TohdohBoard [server](../crates/server)** is running on your server.
 2. Ensure you have the **Next.js app** running (`npm run dev`).
 3. Access the board via your server's Tailscale hostname: `http://<tailscale-hostname>:3000`.
 
