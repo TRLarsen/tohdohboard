@@ -1,9 +1,8 @@
 import { create } from 'zustand';
 import { Task, Context, Column, ArchivedTask, TohdohBoardData } from '@/types';
-import { httpStorageProvider as storageProvider } from '@/lib/storage/HttpStorageProvider';
+import { BoardChangedError, httpStorageProvider as storageProvider } from '@/lib/storage/HttpStorageProvider';
 import { withDueDate } from '@/lib/board';
 import { isEqual, mergeBoards } from '@/lib/mergeBoards';
-import { BoardChangedError } from '@/lib/storage/StorageProvider';
 import { v4 as uuidv4 } from 'uuid';
 
 // Saves run one at a time, in order. Each one sends the whole board, so an older save arriving
@@ -18,10 +17,13 @@ let refreshing: Promise<void> | null = null; // queued or running
 let synced: TohdohBoardData | null = null;
 
 const sorted = (data: TohdohBoardData): TohdohBoardData => ({
-  tasks: data.tasks,
+  ...data,
   contexts: data.contexts.sort((a, b) => a.position - b.position),
   columns: data.columns.sort((a, b) => a.position - b.position),
 });
+
+/** The parts of the board that this app shows and edits. */
+const shown = ({ tasks, contexts, columns }: TohdohBoardData) => ({ tasks, contexts, columns });
 
 const EMPTY: TohdohBoardData = { tasks: [], contexts: [], columns: [] };
 
@@ -108,17 +110,16 @@ export const useStore = create<BoardState>((set, get) => ({
     set({ loading: true });
     try {
       synced = sorted(await storageProvider.getData());
-      set({ ...synced, loading: false });
+      set({ ...shown(synced), loading: false });
     } catch (error) {
       console.error('Failed to load data from server, falling back to empty state', error);
       set({ loading: false });
     }
   },
 
-  board: () => {
-    const { tasks, contexts, columns } = get();
-    return { tasks, contexts, columns };
-  },
+  // Includes what other apps store on the board and this one doesn't know about, so that saving
+  // doesn't erase it.
+  board: () => ({ ...synced, ...shown(get()) }),
 
   // Loads the latest board and reapplies the changes made here that are not saved yet. Must run
   // inside the save queue, so that it can't overlap a save.
@@ -127,10 +128,10 @@ export const useStore = create<BoardState>((set, get) => ({
     const local = get().board();
     if (synced) {
       const { board, refused } = mergeBoards(synced, local, latest);
-      set({ ...board, ...(refused.length > 0 && { saveNotice: refusedNotice(refused) }) });
+      set({ ...shown(board), ...(refused.length > 0 && { saveNotice: refusedNotice(refused) }) });
     } else {
       // Without a loaded board there is nothing to compare with.
-      set({ ...latest, ...(!isEqual(local, EMPTY) && { saveNotice: NEVER_LOADED }) });
+      set({ ...shown(latest), ...(!isEqual(local, EMPTY) && { saveNotice: NEVER_LOADED }) });
     }
     synced = latest;
   },
