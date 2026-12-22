@@ -1,143 +1,133 @@
-//! Data model for a TohdohBoard document.
+//! The data that the TohdohBoard server, CLI and web app exchange.
 //!
-//! These types mirror the JSON "board document" shared with the backend and the
-//! web app: `{ tasks, contexts, columns }`. Task, context and column fields are
-//! serialized in `camelCase`, so the body of
-//! `GET`/`PUT /api/data` is interchangeable with the web app's data.
+//! This crate only describes data. Rules, storage and HTTP belong in the server.
 //!
-//! Unknown JSON fields are preserved: every type carries an `extra` map
+//! The web app's `web/src/types/index.ts` is generated from these types. After
+//! changing them, update it with:
+//!
+//! ```text
+//! UPDATE_TYPES=1 cargo test -p tohdohboard-types
+//! ```
+//!
+//! Unknown JSON fields are preserved: every stored type carries an `extra` map
 //! (`#[serde(flatten)]`) that captures fields this version does not know about
-//! and writes them back unchanged, so the CLI never strips data that another
-//! client (or a newer version of the backend) added.
+//! and writes them back unchanged, so an older program never strips data that a
+//! newer one added.
 //!
 //! Loading is deliberately lenient and saving faithful: ids and timestamps are
 //! kept as the strings they were stored as (never normalised), a missing
 //! `description` or `position` is tolerated, and positions may be any JSON
-//! number. One odd value therefore cannot make the board unloadable, and the
-//! CLI only rewrites what a command actually changes.
+//! number. One odd value therefore cannot make the board unloadable.
 
-use chrono::{DateTime, SecondsFormat, Utc};
+#![warn(missing_docs)]
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Number, Value};
 
-/// The current time as the RFC 3339 UTC string the CLI writes into timestamps.
-pub fn now() -> String {
-    Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)
-}
-
-/// Short form of a stored timestamp for tables (`2026-01-02 03:04`, UTC), or
-/// the stored text unchanged if it is not valid RFC 3339.
-pub fn short_time(stored: &str) -> String {
-    DateTime::parse_from_rfc3339(stored)
-        .map(|t| t.with_timezone(&Utc).format("%Y-%m-%d %H:%M").to_string())
-        .unwrap_or_else(|_| stored.to_string())
-}
-
-/// Numeric value of an optional `position`; a missing one counts as 0.
-pub fn position_of(position: &Option<Number>) -> f64 {
-    position.as_ref().and_then(Number::as_f64).unwrap_or(0.0)
-}
-
 /// A single task (a card on the board).
 ///
-/// A task sits in one [`Context`] (swimlane, by id) and one [`Column`] (status,
+/// A task sits in one `Context` (swimlane, by id) and one `Column` (status,
 /// by id). Neither reference is validated on load.
 #[derive(Debug, Serialize, Deserialize, Clone)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct Task {
     /// Unique identifier, kept exactly as stored (new tasks get a UUID v4).
-    /// Commands accept any leading prefix, ignoring case; `list` shows the
-    /// first 8 characters.
     pub id: String,
-    /// Short, one-line summary shown in the board and in `list`.
+    /// Short, one-line summary.
     pub title: String,
     /// Free-form details; empty string when none were given or the field is missing.
     #[serde(default)]
     pub description: String,
-    /// Id of the [`Column`] the task is in (for example `todo`), not its display name.
+    /// Id of the `Column` the task is in (for example `todo`), not its display name.
     pub status: String,
-    /// Id of the [`Context`] (swimlane) the task belongs to (for example `work`).
-    ///
-    /// Serialized as `contextId`.
+    /// Id of the `Context` (swimlane) the task belongs to (for example `work`).
     pub context_id: String,
-    /// When the task was created, as stored; the CLI writes RFC 3339 UTC.
-    /// Serialized as `createdAt`.
+    /// When the task was created, as stored; written as RFC 3339 UTC.
     pub created_at: String,
-    /// When the task was last changed, as stored; the CLI writes RFC 3339 UTC.
-    /// Serialized as `updatedAt`.
+    /// When the task was last changed, as stored; written as RFC 3339 UTC.
     pub updated_at: String,
-    /// Optional due date, passed through exactly as stored (the CLI writes
-    /// `YYYY-MM-DD`). Serialized as `dueDate`; omitted when unset.
+    /// Optional due date, a calendar date written as `YYYY-MM-DD` and kept
+    /// exactly as stored. Omitted when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub due_date: Option<String>,
     /// Fields this version does not know about, kept verbatim.
     #[serde(flatten)]
+    #[cfg_attr(test, ts(skip))]
     pub extra: Map<String, Value>,
 }
 
-/// A task that has been moved to the archive: a [`Task`] plus when that happened.
+/// A task that has been moved to the archive: a `Task` plus when that happened.
 ///
-/// This is the element type of the server's `GET /api/archive`; the task fields sit at the top level next to
-/// `archivedAt`.
+/// The task fields sit at the top level next to `archivedAt`.
 #[derive(Debug, Serialize, Deserialize, Clone)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ArchivedTask {
     /// The task as it was when archived.
     #[serde(flatten)]
     pub task: Task,
-    /// When the task was archived, as stored (RFC 3339 UTC when written by the server or CLI).
+    /// When the task was archived, as stored (written as RFC 3339 UTC).
     pub archived_at: String,
 }
 
 /// The archive document: `{ "tasks": [ArchivedTask] }`, the reply to `GET /api/archive`.
 #[derive(Debug, Serialize, Deserialize, Clone, Default)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ArchiveData {
     /// Archived tasks, newest archived first.
     pub tasks: Vec<ArchivedTask>,
     /// Fields this version does not know about, kept verbatim.
     #[serde(flatten)]
+    #[cfg_attr(test, ts(skip))]
     pub extra: Map<String, Value>,
 }
 
-#[derive(Debug, Serialize, Deserialize, Clone)]
-#[serde(rename_all = "camelCase")]
 /// A context (swimlane): a horizontal grouping of tasks such as "Work".
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
 pub struct Context {
-    /// Stable identifier referenced by [`Task::context_id`]. Created contexts use
+    /// Stable identifier referenced by a task's `contextId`. Created contexts use
     /// the lowercased name with spaces replaced by `-`.
     pub id: String,
     /// Display name.
     pub name: String,
-    /// Sort key: contexts are ordered by ascending position (see [`position_of`]).
+    /// Sort key: contexts are ordered by ascending position.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(type = "number"))]
     pub position: Option<Number>,
     /// Fields this version does not know about, kept verbatim.
     #[serde(flatten)]
+    #[cfg_attr(test, ts(skip))]
     pub extra: Map<String, Value>,
 }
 
-#[derive(Debug, Serialize, Deserialize, Clone)]
-#[serde(rename_all = "camelCase")]
 /// A column (status) of the board, such as "To Do".
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
 pub struct Column {
-    /// Stable identifier referenced by [`Task::status`]. Created columns use the
+    /// Stable identifier referenced by a task's `status`. Created columns use the
     /// lowercased name with spaces replaced by `-`.
     pub id: String,
     /// Display name.
     pub name: String,
-    /// Sort key: columns are ordered by ascending position (see [`position_of`]).
+    /// Sort key: columns are ordered by ascending position.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(type = "number"))]
     pub position: Option<Number>,
     /// Fields this version does not know about, kept verbatim.
     #[serde(flatten)]
+    #[cfg_attr(test, ts(skip))]
     pub extra: Map<String, Value>,
 }
 
+/// The whole board document, as in `GET` and `PUT /api/data`. Always loaded and
+/// saved as a unit.
 #[derive(Debug, Serialize, Deserialize, Clone, Default)]
-/// The whole board document: everything the CLI reads and writes in one go.
-///
-/// Unlike the other types it has no `camelCase` rename, as all its fields are
-/// single words. Always loaded and saved as a unit.
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct TohdohBoardData {
     /// All tasks, in insertion order.
     pub tasks: Vec<Task>,
@@ -145,14 +135,37 @@ pub struct TohdohBoardData {
     pub contexts: Vec<Context>,
     /// All columns (statuses).
     pub columns: Vec<Column>,
-    /// The server's version of the board this copy was loaded from (its `ETag`),
-    /// so that saving can detect changes made since. Not part of the document;
-    /// `None` with servers that don't send versions.
-    #[serde(skip)]
-    pub etag: Option<String>,
     /// Top-level fields this version does not know about, kept verbatim.
     #[serde(flatten)]
+    #[cfg_attr(test, ts(skip))]
     pub extra: Map<String, Value>,
+}
+
+/// Body of `POST /api/archive` and `POST /api/archive/restore`.
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct TaskIds {
+    /// Ids of the tasks to move. Unknown ids are ignored.
+    pub task_ids: Vec<String>,
+}
+
+/// Reply to `POST /api/archive`.
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct ArchivedCount {
+    /// How many tasks were moved to the archive.
+    #[cfg_attr(test, ts(type = "number"))]
+    pub archived: usize,
+}
+
+/// Reply to `POST /api/archive/restore`.
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct RestoredCount {
+    /// How many tasks were moved back to the board.
+    #[cfg_attr(test, ts(type = "number"))]
+    pub restored: usize,
 }
 
 #[cfg(test)]
@@ -224,8 +237,6 @@ mod tests {
         });
         let board: TohdohBoardData = serde_json::from_value(doc.clone()).unwrap();
         assert_eq!(board.tasks[0].description, "");
-        assert_eq!(position_of(&board.contexts[0].position), 1.5);
-        assert_eq!(position_of(&board.columns[0].position), 0.0);
         let out = serde_json::to_value(&board).unwrap();
         // Only the missing description is materialised; everything else is untouched.
         assert_eq!(out["tasks"][0]["id"], "task-123");
@@ -236,10 +247,34 @@ mod tests {
         assert_eq!(out["columns"], doc["columns"]);
     }
 
+    /// Checks `web/src/types/index.ts`, or rewrites it if `UPDATE_TYPES` is set.
     #[test]
-    fn short_time_formats_or_falls_back() {
-        assert_eq!(short_time("2026-01-02T03:04:05+02:00"), "2026-01-02 01:04");
-        assert_eq!(short_time("yesterday"), "yesterday");
-        assert!(DateTime::parse_from_rfc3339(&now()).is_ok());
+    fn web_types_are_up_to_date() {
+        fn declare<T: ts_rs::TS>(cfg: &ts_rs::Config) -> String {
+            format!("\n{}export {}\n", T::docs().unwrap_or_default(), T::decl(cfg))
+        }
+        let cfg = ts_rs::Config::default();
+        let expected = [
+            "// Generated from crates/types. Do not edit; run: UPDATE_TYPES=1 cargo test -p tohdohboard-types\n".into(),
+            declare::<Task>(&cfg),
+            declare::<Context>(&cfg),
+            declare::<Column>(&cfg),
+            declare::<TohdohBoardData>(&cfg),
+            declare::<ArchivedTask>(&cfg),
+            declare::<ArchiveData>(&cfg),
+            declare::<TaskIds>(&cfg),
+            declare::<ArchivedCount>(&cfg),
+            declare::<RestoredCount>(&cfg),
+        ]
+        .concat();
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../web/src/types/index.ts");
+        if std::env::var_os("UPDATE_TYPES").is_some() {
+            std::fs::write(path, expected).unwrap();
+        } else {
+            assert!(
+                std::fs::read_to_string(path).unwrap() == expected,
+                "web/src/types/index.ts is out of date; run: UPDATE_TYPES=1 cargo test -p tohdohboard-types"
+            );
+        }
     }
 }

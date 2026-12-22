@@ -3,7 +3,7 @@
 //! Commands that change or remove tasks go through [`resolve_prefix`], so a
 //! short or empty prefix can never silently act on the wrong (or on every) task.
 
-use crate::models::Task;
+use tohdohboard_types::Task;
 use anyhow::{Result, bail};
 
 /// Most candidates listed in an "ambiguous prefix" error.
