@@ -100,7 +100,7 @@ sudo ufw allow in on tailscale0 to any port 3001
 
 ## Persistent Setup (systemd)
 
-For a stable and secure production setup, it is recommended to run the server as a `systemd` service.
+The [deploy script](../../deploy) sets all of this up on Ubuntu 24.04 and installs new releases automatically. To do it by hand instead, run the server as a `systemd` service:
 
 ### 1. Build the Binary
 First, compile the production-ready binary:
