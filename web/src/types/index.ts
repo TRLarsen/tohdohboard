@@ -39,7 +39,15 @@ updatedAt: string,
  * Optional due date, a calendar date written as `YYYY-MM-DD` and kept
  * exactly as stored. Omitted when unset.
  */
-dueDate?: string, };
+dueDate?: string, 
+/**
+ * Optional day the task is planned to start, stored like `dueDate`.
+ */
+startDate?: string, 
+/**
+ * Id of the `Goal` the task works towards. The goal may no longer exist.
+ */
+goalId?: string, };
 
 /**
  * A context (swimlane): a horizontal grouping of tasks such as "Work".
@@ -137,7 +145,15 @@ updatedAt: string,
  * Optional due date, a calendar date written as `YYYY-MM-DD` and kept
  * exactly as stored. Omitted when unset.
  */
-dueDate?: string, };
+dueDate?: string, 
+/**
+ * Optional day the task is planned to start, stored like `dueDate`.
+ */
+startDate?: string, 
+/**
+ * Id of the `Goal` the task works towards. The goal may no longer exist.
+ */
+goalId?: string, };
 
 /**
  * The archive document: `{ "tasks": [ArchivedTask] }`, the reply to `GET /api/archive`.
@@ -174,3 +190,438 @@ export type RestoredCount = {
  * How many tasks were moved back to the board.
  */
 restored: number, };
+
+/**
+ * How far ahead an entry of the goal list looks.
+ */
+export type GoalKind = "vision" | "goal";
+
+/**
+ * Where a goal stands.
+ */
+export type GoalState = "active" | "later" | "done" | "dropped";
+
+/**
+ * One entry in a goal's progress log.
+ */
+export type ProgressEntry = { 
+/**
+ * Unique identifier, given by the server.
+ */
+id: string, 
+/**
+ * The day it happened, as `YYYY-MM-DD`.
+ */
+date: string, 
+/**
+ * How much was added towards the goal's `target`. Negative to correct an
+ * earlier entry.
+ */
+amount?: number, 
+/**
+ * What was done; may be empty.
+ */
+note: string, };
+
+/**
+ * A vision, a goal, or a smaller goal inside another goal.
+ */
+export type Goal = { 
+/**
+ * Unique identifier, given by the server. A task's `goalId` refers to it.
+ */
+id: string, 
+/**
+ * Whether this is a vision or a goal.
+ */
+kind: GoalKind, 
+/**
+ * Short name; for a vision, the whole statement.
+ */
+title: string, 
+/**
+ * How to tell that the goal is reached; may be empty.
+ */
+measure: string, 
+/**
+ * The vision or goal that this one is part of.
+ */
+parentId?: string, 
+/**
+ * Where the goal stands.
+ */
+state: GoalState, 
+/**
+ * When it should be reached, as `YYYY-MM-DD`.
+ */
+targetDate?: string, 
+/**
+ * For goals that are counted: the number to reach, such as 60 homes.
+ */
+target?: number, 
+/**
+ * What `target` counts, such as `homes`; may be empty.
+ */
+unit: string, 
+/**
+ * Logged progress, oldest day first.
+ */
+log: Array<ProgressEntry>, 
+/**
+ * When the goal was created (RFC 3339 UTC).
+ */
+createdAt: string, 
+/**
+ * When the goal was last changed (RFC 3339 UTC).
+ */
+updatedAt: string, 
+/**
+ * When the goal became done or dropped (RFC 3339 UTC).
+ */
+closedAt?: string, };
+
+/**
+ * What became of a task when its sprint ended.
+ */
+export type SprintOutcome = "done" | "carriedOver" | "backlog" | "dropped";
+
+/**
+ * A task's place in a sprint.
+ */
+export type SprintTask = { 
+/**
+ * Id of the task.
+ */
+taskId: string, 
+/**
+ * When it joined the sprint (RFC 3339 UTC).
+ */
+addedAt: string, 
+/**
+ * Set when the sprint ends.
+ */
+outcome?: SprintOutcome, };
+
+/**
+ * A fixed period with the tasks chosen for it. At most one is open at a time.
+ */
+export type Sprint = { 
+/**
+ * Unique identifier, given by the server.
+ */
+id: string, 
+/**
+ * First day, as `YYYY-MM-DD`.
+ */
+startDate: string, 
+/**
+ * Last day, as `YYYY-MM-DD`.
+ */
+endDate: string, 
+/**
+ * What the sprint is mainly about; may be empty.
+ */
+focus: string, 
+/**
+ * The tasks in the sprint, in the order they joined.
+ */
+tasks: Array<SprintTask>, 
+/**
+ * Notes from the review at the end; may be empty.
+ */
+review: string, 
+/**
+ * When the sprint was ended (RFC 3339 UTC). Unset while it is open.
+ */
+endedAt?: string, };
+
+/**
+ * Planning preferences.
+ */
+export type PlanningSettings = { 
+/**
+ * How many goals to have active at once. Going over it only shows a warning.
+ */
+goalCap: number, 
+/**
+ * Length of a new sprint in days.
+ */
+sprintDays: number, };
+
+/**
+ * What a goal's progress is measured in.
+ */
+export type ProgressBy = "count" | "goals" | "tasks";
+
+/**
+ * How far along a goal is, worked out by the server.
+ */
+export type Progress = { 
+/**
+ * What `done` and `total` count.
+ */
+by: ProgressBy, 
+/**
+ * How much is finished.
+ */
+done: number, 
+/**
+ * How much there is; 0 if nothing has been linked yet.
+ */
+total: number, };
+
+/**
+ * A goal with its progress.
+ */
+export type GoalStatus = { 
+/**
+ * How far along it is. Unset for visions.
+ */
+progress?: Progress, 
+/**
+ * Unique identifier, given by the server. A task's `goalId` refers to it.
+ */
+id: string, 
+/**
+ * Whether this is a vision or a goal.
+ */
+kind: GoalKind, 
+/**
+ * Short name; for a vision, the whole statement.
+ */
+title: string, 
+/**
+ * How to tell that the goal is reached; may be empty.
+ */
+measure: string, 
+/**
+ * The vision or goal that this one is part of.
+ */
+parentId?: string, 
+/**
+ * Where the goal stands.
+ */
+state: GoalState, 
+/**
+ * When it should be reached, as `YYYY-MM-DD`.
+ */
+targetDate?: string, 
+/**
+ * For goals that are counted: the number to reach, such as 60 homes.
+ */
+target?: number, 
+/**
+ * What `target` counts, such as `homes`; may be empty.
+ */
+unit: string, 
+/**
+ * Logged progress, oldest day first.
+ */
+log: Array<ProgressEntry>, 
+/**
+ * When the goal was created (RFC 3339 UTC).
+ */
+createdAt: string, 
+/**
+ * When the goal was last changed (RFC 3339 UTC).
+ */
+updatedAt: string, 
+/**
+ * When the goal became done or dropped (RFC 3339 UTC).
+ */
+closedAt?: string, };
+
+/**
+ * The open sprint, with what the server worked out about its tasks.
+ */
+export type OpenSprint = { 
+/**
+ * How many of its tasks are finished, including archived ones.
+ */
+doneCount: number, 
+/**
+ * Ids of its tasks that are on the board and not finished. Ending the
+ * sprint needs a decision for each of them.
+ */
+unfinished: Array<string>, 
+/**
+ * How many earlier sprints carried a task over, by task id. Tasks that
+ * were never carried over are left out.
+ */
+carried: { [key in string]: number }, 
+/**
+ * Unique identifier, given by the server.
+ */
+id: string, 
+/**
+ * First day, as `YYYY-MM-DD`.
+ */
+startDate: string, 
+/**
+ * Last day, as `YYYY-MM-DD`.
+ */
+endDate: string, 
+/**
+ * What the sprint is mainly about; may be empty.
+ */
+focus: string, 
+/**
+ * The tasks in the sprint, in the order they joined.
+ */
+tasks: Array<SprintTask>, 
+/**
+ * Notes from the review at the end; may be empty.
+ */
+review: string, 
+/**
+ * When the sprint was ended (RFC 3339 UTC). Unset while it is open.
+ */
+endedAt?: string, };
+
+/**
+ * Reply to `GET /api/planning`, and to every action that changes a goal, a
+ * sprint or the settings.
+ */
+export type PlanningData = { 
+/**
+ * Planning preferences.
+ */
+settings: PlanningSettings, 
+/**
+ * All visions and goals, soonest target date first.
+ */
+goals: Array<GoalStatus>, 
+/**
+ * The sprint in progress.
+ */
+sprint?: OpenSprint, 
+/**
+ * Sprints that have ended, latest first.
+ */
+pastSprints: Array<Sprint>, 
+/**
+ * Whether more goals are active than `settings.goalCap`.
+ */
+overGoalCap: boolean, };
+
+/**
+ * Body of `POST /api/goals` (which needs a `title`) and `PATCH
+ * /api/goals/{id}`. Fields that are left out stay as they are; `null` clears
+ * a field.
+ */
+export type GoalChanges = { 
+/**
+ * See `Goal`. Can only be chosen when creating.
+ */
+kind?: GoalKind, 
+/**
+ * See `Goal`.
+ */
+title?: string, 
+/**
+ * See `Goal`.
+ */
+measure?: string, 
+/**
+ * See `Goal`.
+ */
+parentId?: string | null, 
+/**
+ * See `Goal`.
+ */
+state?: GoalState, 
+/**
+ * See `Goal`.
+ */
+targetDate?: string | null, 
+/**
+ * See `Goal`.
+ */
+target?: number | null, 
+/**
+ * See `Goal`.
+ */
+unit?: string, };
+
+/**
+ * Body of `POST /api/goals/{id}/log`. Needs an amount or a note.
+ */
+export type NewProgress = { 
+/**
+ * See `ProgressEntry`.
+ */
+date: string, 
+/**
+ * See `ProgressEntry`.
+ */
+amount?: number, 
+/**
+ * See `ProgressEntry`.
+ */
+note: string, };
+
+/**
+ * Body of `POST /api/sprints`. The length comes from the settings.
+ */
+export type NewSprint = { 
+/**
+ * See `Sprint`.
+ */
+startDate: string, 
+/**
+ * See `Sprint`.
+ */
+focus: string, };
+
+/**
+ * Body of `PATCH /api/sprints/{id}`. Fields that are left out stay as they are.
+ */
+export type SprintChanges = { 
+/**
+ * See `Sprint`.
+ */
+startDate?: string, 
+/**
+ * See `Sprint`.
+ */
+endDate?: string, 
+/**
+ * See `Sprint`.
+ */
+focus?: string, };
+
+/**
+ * What to do with a task that isn't finished when its sprint ends.
+ */
+export type SprintDecision = "carryOver" | "backlog" | "drop";
+
+/**
+ * Body of `POST /api/sprints/{id}/end`.
+ */
+export type EndSprint = { 
+/**
+ * What to do with each unfinished task, by task id.
+ */
+decisions: { [key in string]: SprintDecision }, 
+/**
+ * Notes from the review.
+ */
+review: string, 
+/**
+ * The sprint to start next. Needed to carry tasks over.
+ */
+next?: NewSprint, };
+
+/**
+ * Body of `PATCH /api/planning/settings`. Fields that are left out stay as
+ * they are.
+ */
+export type SettingsChanges = { 
+/**
+ * See `PlanningSettings`.
+ */
+goalCap?: number, 
+/**
+ * See `PlanningSettings`.
+ */
+sprintDays?: number, };

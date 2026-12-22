@@ -23,7 +23,7 @@ pub const CONFIG_ENV: &str = "TOHDOH_CONFIG";
 pub struct Config {
     /// Address to listen on. Default `0.0.0.0:3001`.
     pub bind: SocketAddr,
-    /// Directory holding `data.json` and `archive.json`. A leading `~` is
+    /// Directory holding the files of the board ([`store`](crate::store)). A leading `~` is
     /// expanded to the home directory. Default `~/.tohdohboard`.
     pub data_dir: PathBuf,
     /// Directory holding the built web app (`web/out`), served at `/`. A

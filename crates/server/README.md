@@ -28,7 +28,7 @@ than fall back to the defaults. Every key is documented in
 TOHDOH_CONFIG=./config.toml cargo run -p tohdohboard-server
 ```
 
-If `data.json` or `archive.json` exists but is not valid JSON, the server
+If `data.json`, `archive.json` or `planning.json` exists but is not valid JSON, the server
 answers `500` instead of serving an empty board, so no client overwrites the
 damaged file. Repair or move it aside to recover. Files are written atomically (temporary file + rename).
 
@@ -77,6 +77,44 @@ not updated for 14 days are archived. Archived tasks are kept forever unless
 
 A `PUT /api/data` that still contains an archived task drops it, so a client
 with a stale copy cannot bring it back; restore it instead.
+
+## Goals and sprints
+
+Goals, sprints and their settings are stored in `planning.json` (next to
+`data.json`), apart from the board, so changing a goal never conflicts with
+someone moving a task.
+
+- A **vision** is a direction for a year or more. A **goal** takes about one to
+  three months, and can be split into smaller goals. The server works out a
+  goal's progress from its log if it has a number to reach (14 of 60 homes),
+  else from its smaller goals, else from the tasks whose `goalId` is its id.
+- A **sprint** is a period of fixed length with the tasks chosen for it. One can
+  be open at a time. Ending it needs a decision for each unfinished task: carry
+  it over, leave it on the board, or drop it (which archives it).
+
+`GET /api/planning` returns all of it. Every change is an action of its own and
+answers with the same document as `GET /api/planning`:
+
+| Route | Body |
+|---|---|
+| `PATCH /api/planning/settings` | `goalCap` (default 3; going over it only warns), `sprintDays` (default 14) |
+| `POST /api/goals` | `title`, and optionally `kind` (`goal` or `vision`), `measure`, `parentId`, `state`, `targetDate`, `target`, `unit` |
+| `PATCH /api/goals/{id}` | The fields to change; `null` clears one |
+| `DELETE /api/goals/{id}` | |
+| `POST /api/goals/{id}/log` | `date`, and an `amount` or a `note` |
+| `DELETE /api/goals/{id}/log/{entry}` | |
+| `POST /api/sprints` | `startDate`, `focus` |
+| `PATCH /api/sprints/{id}` | `startDate`, `endDate`, `focus` |
+| `POST /api/sprints/{id}/tasks` and `.../tasks/remove` | `{ "taskIds": ["..."] }` |
+| `POST /api/sprints/{id}/end` | `decisions` (`carryOver`, `backlog` or `drop` by task id), `review`, `next` (a sprint to start) |
+
+A request that breaks a rule changes nothing and gets `422` with a message that
+can be shown to the user. The types are documented in
+[`crates/types/src/planning.rs`](../types/src/planning.rs).
+
+The server also records when each task enters and leaves a column, one JSON
+object per line in `moves.jsonl`. Nothing reads it yet; it is there so that time
+spent on tasks can be shown later. Deleting it is safe.
 
 ## Documentation
 

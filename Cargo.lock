@@ -1753,6 +1753,7 @@ dependencies = [
  "toml",
  "tower",
  "tower-http 0.5.2",
+ "uuid",
 ]
 
 [[package]]
