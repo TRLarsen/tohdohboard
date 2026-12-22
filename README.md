@@ -4,10 +4,10 @@ A minimalist, self-hosted Kanban board. Swimlanes are contexts (work, school, pr
 
 | Part | Directory | What it is |
 |---|---|---|
-| Server | [`crates/server`](crates/server) | Rust and Axum. Stores the board as JSON files and serves the API on port 3001 |
+| Server | [`crates/server`](crates/server) | Rust and Axum. Stores the board as JSON files; serves the API and the web app on port 3001 |
 | Types | [`crates/types`](crates/types) | Rust. The data the other three exchange; the web app's TypeScript types are generated from it |
 | CLI | [`crates/cli`](crates/cli) | Rust. The `tohdoh` command |
-| Web app | [`web`](web) | Next.js and TypeScript. The board in a browser, on port 3000 |
+| Web app | [`web`](web) | Next.js and TypeScript. The board in a browser, built to plain files that the server delivers |
 
 There is no built-in authentication. Run it only on a trusted network such as Tailscale; see the [server README](crates/server#security--firewall-recommendations).
 
@@ -19,13 +19,15 @@ Needs a recent stable Rust (`rustup`) and Node.js 22.18 or newer. In one termina
 cargo run -p tohdohboard-server
 ```
 
-In another, start the web app and open <http://localhost:3000>:
+In another, start the web app in development mode and open <http://localhost:3000>:
 
 ```bash
 cd web
 npm ci
 npm run dev
 ```
+
+For everyday use, build the web app and let the server deliver it on port 3001, so only one process runs. See the [server README](crates/server#web-app).
 
 Install the CLI and point it at the server:
 

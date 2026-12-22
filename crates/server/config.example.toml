@@ -12,6 +12,11 @@ bind = "0.0.0.0:3001"
 # A leading "~" is the home directory.
 data_dir = "~/.tohdohboard"
 
+# Directory holding the built web app, to serve it at the same address as the
+# API. `npm run build` in web/ creates it as web/out. Not set by default: then
+# only the API is served.
+# web_dir = "~/Applications/tohdohboard/web/out"
+
 [archive]
 # Archive finished tasks automatically when the board is loaded
 # (GET /api/data). Archiving by hand via the API works either way.

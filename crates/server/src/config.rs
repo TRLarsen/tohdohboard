@@ -26,6 +26,9 @@ pub struct Config {
     /// Directory holding `data.json` and `archive.json`. A leading `~` is
     /// expanded to the home directory. Default `~/.tohdohboard`.
     pub data_dir: PathBuf,
+    /// Directory holding the built web app (`web/out`), served at `/`. A
+    /// leading `~` is expanded. Unset (the default), only the API is served.
+    pub web_dir: Option<PathBuf>,
     /// Automatic archiving of finished tasks.
     pub archive: ArchiveConfig,
 }
@@ -52,6 +55,7 @@ impl Default for Config {
         Self {
             bind: SocketAddr::from(([0, 0, 0, 0], 3001)),
             data_dir: PathBuf::from("~/.tohdohboard"),
+            web_dir: None,
             archive: ArchiveConfig::default(),
         }
     }
@@ -69,7 +73,7 @@ impl Default for ArchiveConfig {
 }
 
 impl Config {
-    /// Parses a config file's contents and expands `~` in `data_dir`.
+    /// Parses a config file's contents and expands `~` in `data_dir` and `web_dir`.
     ///
     /// # Errors
     ///
@@ -78,6 +82,7 @@ impl Config {
     pub fn from_toml(text: &str) -> Result<Self> {
         let mut config: Config = toml::from_str(text)?;
         config.data_dir = expand_tilde(&config.data_dir)?;
+        config.web_dir = config.web_dir.as_deref().map(expand_tilde).transpose()?;
         Ok(config)
     }
 
@@ -142,6 +147,7 @@ mod tests {
         assert_eq!(c.bind.to_string(), "0.0.0.0:3001");
         assert!(c.data_dir.ends_with(".tohdohboard"));
         assert!(!c.data_dir.starts_with("~"));
+        assert_eq!(c.web_dir, None);
         assert!(c.archive.enabled);
         assert_eq!(c.archive.done_column, "done");
         assert_eq!(c.archive.after_days, 14);
@@ -154,6 +160,7 @@ mod tests {
             r#"
             bind = "127.0.0.1:4000"
             data_dir = "/srv/tohdoh"
+            web_dir = "~/tohdoh-web"
             [archive]
             enabled = false
             done_column = "finished"
@@ -164,6 +171,7 @@ mod tests {
         .unwrap();
         assert_eq!(c.bind.to_string(), "127.0.0.1:4000");
         assert_eq!(c.data_dir, PathBuf::from("/srv/tohdoh"));
+        assert_eq!(c.web_dir, Some(dirs::home_dir().unwrap().join("tohdoh-web")));
         assert!(!c.archive.enabled);
         assert_eq!(c.archive.done_column, "finished");
         assert_eq!(c.archive.after_days, 3);
