@@ -1,7 +1,7 @@
 //! The `tohdoh archive` command group.
 //!
 //! Archiving moves tasks out of the board document into a separate archive
-//! (`archive.json` locally, `/api/archive` on the server), so finished work
+//! (`/api/archive` on the server), so finished work
 //! stops cluttering `list` and the web board. Archiving *by age* is not done
 //! here: the server sweeps old done tasks itself, as configured in its
 //! `config.toml`; the CLI only archives what you ask it to.

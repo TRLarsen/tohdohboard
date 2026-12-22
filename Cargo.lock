@@ -1703,7 +1703,6 @@ dependencies = [
  "chrono",
  "clap",
  "comfy-table",
- "dirs",
  "reqwest",
  "serde",
  "serde_json",
