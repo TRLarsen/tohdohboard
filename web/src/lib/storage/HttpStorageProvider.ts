@@ -1,7 +1,15 @@
-import { TohdohBoardData, Task, Context, Column, ArchivedTask } from '@/types';
-import { BoardChangedError, StorageProvider } from './StorageProvider';
+import type { ArchivedTask, TohdohBoardData } from '@/types';
 
-export class HttpStorageProvider implements StorageProvider {
+/** The stored board has changed since it was loaded, so the save was refused. */
+export class BoardChangedError extends Error {
+  constructor() {
+    super('The board has changed since it was loaded');
+    this.name = 'BoardChangedError';
+  }
+}
+
+/** The board and its archive on the server. */
+export class HttpStorageProvider {
   // Version (ETag) of the board our copy is based on. Null before the first load, and with
   // servers that don't send versions; saves then overwrite unconditionally.
   private version: string | null = null;
@@ -29,6 +37,7 @@ export class HttpStorageProvider implements StorageProvider {
     return data;
   }
 
+  /** Throws if the board was not saved: BoardChangedError if it has changed since it was loaded. */
   async saveData(data: TohdohBoardData): Promise<void> {
     const response = await fetch(this.getApiUrl(), {
       method: 'PUT',
@@ -45,100 +54,6 @@ export class HttpStorageProvider implements StorageProvider {
       throw new Error(`Failed to save data: ${response.statusText}`);
     }
     this.version = response.headers.get('ETag') ?? this.version;
-  }
-
-  async getTasks(): Promise<Task[]> {
-    const data = await this.getData();
-    return data.tasks;
-  }
-
-  async saveTask(task: Task): Promise<void> {
-    const data = await this.getData();
-    const index = data.tasks.findIndex(t => t.id === task.id);
-    if (index !== -1) {
-      data.tasks[index] = task;
-    } else {
-      data.tasks.push(task);
-    }
-    await this.saveData(data);
-  }
-
-  async deleteTask(taskId: string): Promise<void> {
-    const data = await this.getData();
-    data.tasks = data.tasks.filter(t => t.id !== taskId);
-    await this.saveData(data);
-  }
-
-  async getSwimlanes(): Promise<Context[]> {
-    const data = await this.getData();
-    return data.contexts;
-  }
-
-  async saveSwimlane(context: Context): Promise<void> {
-    const data = await this.getData();
-    const index = data.contexts.findIndex(c => c.id === context.id);
-    if (index !== -1) {
-      data.contexts[index] = context;
-    } else {
-      data.contexts.push(context);
-    }
-    await this.saveData(data);
-  }
-
-  async deleteSwimlane(contextId: string): Promise<void> {
-    const data = await this.getData();
-    data.contexts = data.contexts.filter(c => c.id !== contextId);
-    data.tasks = data.tasks.filter(t => t.contextId !== contextId);
-    await this.saveData(data);
-  }
-
-  async updateSwimlaneOrder(laneIds: string[]): Promise<void> {
-    try {
-      const data = await this.getData();
-      const updatedContexts = data.contexts.map(c => {
-        const index = laneIds.indexOf(c.id);
-        return { ...c, position: index !== -1 ? index : c.position };
-      });
-      await this.saveData({ ...data, contexts: updatedContexts });
-    } catch (error) {
-      console.error('Failed to update swimlane order:', error);
-    }
-  }
-
-  async getColumns(): Promise<Column[]> {
-    const data = await this.getData();
-    return data.columns;
-  }
-
-  async saveColumn(column: Column): Promise<void> {
-    const data = await this.getData();
-    const index = data.columns.findIndex(c => c.id === column.id);
-    if (index !== -1) {
-      data.columns[index] = column;
-    } else {
-      data.columns.push(column);
-    }
-    await this.saveData(data);
-  }
-
-  async deleteColumn(columnId: string): Promise<void> {
-    const data = await this.getData();
-    data.columns = data.columns.filter(c => c.id !== columnId);
-    data.tasks = data.tasks.filter(t => t.status !== columnId);
-    await this.saveData(data);
-  }
-
-  async updateColumnOrder(columnIds: string[]): Promise<void> {
-    try {
-      const data = await this.getData();
-      const updatedColumns = data.columns.map(c => {
-        const index = columnIds.indexOf(c.id);
-        return { ...c, position: index !== -1 ? index : c.position };
-      });
-      await this.saveData({ ...data, columns: updatedColumns });
-    } catch (error) {
-      console.error('Failed to update column order:', error);
-    }
   }
 
   /** Archived tasks, newest first. */
