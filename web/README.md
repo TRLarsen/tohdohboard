@@ -48,6 +48,8 @@ A sprint is a fixed period, two weeks by default, with the tasks you choose for 
 - Click a free slot, or drag over several, to plan something. It doesn't have to be a task.
 - The **Loose** row is for plans without a fixed time, such as "Saturday afternoon".
 - Drag an entry to move it, drag its lower edge to change its length, and click it for the rest. On a phone, tap instead, or press and hold before you drag.
+- An entry can repeat every week on the days you choose, until a last day if you set one. When you change or remove a repeating entry, choose whether that is for this one only or also for the later ones.
+- Entries of four hours or more that aren't tasks, such as Work or Sleep, are shown behind the others, so you can plan tasks within them. Click their title to change them. If something covers it, click a free slot within the entry, then **Change "Work" instead**.
 - Each day shows the hours planned for tasks. Above six hours the app suggests leaving some room.
 
 The calendar uses the time zone of your device.

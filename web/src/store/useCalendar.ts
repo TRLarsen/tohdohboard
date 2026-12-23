@@ -1,6 +1,6 @@
 import { create } from 'zustand';
-import type { BlockChanges, NewBlock, TimeBlock } from '@/types';
-import { toRfc3339 } from '@/lib/calendar';
+import type { BlockChanges, NewBlock, RepeatScope, TimeBlock } from '@/types';
+import { dayOf, entryKey, toRfc3339 } from '@/lib/calendar';
 import { blocksApi } from '@/lib/storage/blocksApi';
 import { RefusedError } from '@/lib/storage/request';
 import { useStore } from './useStore';
@@ -13,6 +13,9 @@ let lastRequest: Promise<unknown> = Promise.resolve();
 let unsaved = 0;
 let nextTemporaryId = 0;
 
+const entriesOf = (block: TimeBlock, scope?: RepeatScope) =>
+  (block.repeat && scope ? { date: dayOf(block.time), scope } : undefined);
+
 interface CalendarState {
   /** The blocks in the period that is shown. */
   blocks: TimeBlock[];
@@ -24,8 +27,9 @@ interface CalendarState {
   load: () => Promise<void>;
   /** Each of these shows the change at once. If saving it fails, they tell the user, undo it and return false. */
   add: (block: NewBlock) => Promise<boolean>;
-  change: (id: string, changes: BlockChanges) => Promise<boolean>;
-  remove: (id: string) => Promise<boolean>;
+  /** `scope` says which entries to change if the block repeats. */
+  change: (block: TimeBlock, changes: BlockChanges, scope?: RepeatScope) => Promise<boolean>;
+  remove: (block: TimeBlock, scope?: RepeatScope) => Promise<boolean>;
 }
 
 export const useCalendar = create<CalendarState>((set, get) => {
@@ -85,9 +89,18 @@ export const useCalendar = create<CalendarState>((set, get) => {
       return save([...get().blocks, shown], request);
     },
 
-    change: (id, changes) =>
-      save(get().blocks.map(b => (b.id === id ? { ...b, ...changes } : b)), () => blocksApi.change(id, changes)),
+    // The later entries of a repeating block follow with the server's answer.
+    change: (block, changes, scope) => {
+      const key = entryKey(block);
+      return save(
+        get().blocks.map(b => (entryKey(b) === key ? { ...b, ...changes } : b)),
+        () => blocksApi.change(block.id, changes, entriesOf(block, scope)),
+      );
+    },
 
-    remove: (id) => save(get().blocks.filter(b => b.id !== id), () => blocksApi.delete(id)),
+    remove: (block, scope) => {
+      const key = entryKey(block);
+      return save(get().blocks.filter(b => entryKey(b) !== key), () => blocksApi.delete(block.id, entriesOf(block, scope)));
+    },
   };
 });

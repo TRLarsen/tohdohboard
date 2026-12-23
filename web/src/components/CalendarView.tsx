@@ -12,13 +12,13 @@ import '@fullcalendar/react/themes/classic/palette.css';
 import { ChevronLeft, ChevronRight, Plus, SlidersHorizontal } from 'lucide-react';
 import type { BlockTime, Task, TimeBlock } from '@/types';
 import { doneColumnId } from '@/lib/board';
-import { dayPartNames, dayPartOrder, fixedTime, hoursText, looseTime, plannedHours } from '@/lib/calendar';
+import { backdropAt, dayPartNames, dayPartOrder, entryKey, fixedTime, hoursText, isBackdrop, looseTime, plannedHours } from '@/lib/calendar';
 import { useCalendar } from '@/store/useCalendar';
 import { usePlanning } from '@/store/usePlanning';
 import { useStore } from '@/store/useStore';
 import { BlockModal } from './BlockModal';
 import { CalendarTasks } from './CalendarTasks';
-import { secondaryButtonClass } from './Modal';
+import { Modal, primaryButtonClass, secondaryButtonClass } from './Modal';
 import { PlanningSettingsModal } from './PlanningSettingsModal';
 
 interface CalendarViewProps {
@@ -57,7 +57,8 @@ const otherColor = '#525252';
 
 type OpenDialog =
   | { name: 'new'; time?: BlockTime; taskId?: string }
-  | { name: 'block'; id: string }
+  | { name: 'block'; key: string }
+  | { name: 'moved'; block: TimeBlock; time: BlockTime; undo: () => void }
   | { name: 'settings' };
 
 /** When an entry is after it was dragged or resized. */
@@ -103,7 +104,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask })
     const title = task?.title ?? block.title;
     const isSaved = !block.id.startsWith('unsaved-');
     return {
-      id: block.id,
+      id: entryKey(block),
+      ...(view !== 'dayGridMonth' && isBackdrop(block) && { display: 'background' }),
       color: lane < 0 ? otherColor : laneColors[lane % laneColors.length],
       className: `${isSaved ? 'cursor-pointer' : ''} ${task && task.status === done ? 'line-through opacity-60' : ''}`,
       editable: isSaved,
@@ -112,7 +114,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask })
         ? { title, start: time.start, end: time.end }
         : { title: time.part === 'any' ? title : `${dayPartNames[time.part]}: ${title}`, start: time.date, allDay: true, durationEditable: false }),
     };
-  }), [blocks, allTasks, contexts, done]);
+  }), [blocks, allTasks, contexts, done, view]);
 
   const unfinished = tasks.filter(t => t.status !== done);
   const plannedIds = new Set(blocks.flatMap(b => b.taskId ?? []));
@@ -128,9 +130,16 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask })
     }
   }
 
-  const handleMove = (event: EventApi) => {
-    const block = blocks.find(b => b.id === event.id);
-    if (block) change(block.id, { time: timeOf(event, block.time) });
+  const handleMove = (event: EventApi, undo: () => void) => {
+    const block = blocks.find(b => entryKey(b) === event.id);
+    if (!block) return;
+    const time = timeOf(event, block.time);
+    if (block.repeat) setDialog({ name: 'moved', block, time, undo });
+    else change(block, { time });
+  };
+
+  const open = (event: EventApi) => {
+    if (event.extendedProps.saved) setDialog({ name: 'block', key: event.id });
   };
 
   const chooseView = (next: View) => {
@@ -143,7 +152,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask })
     }
   };
 
-  const selected = dialog?.name === 'block' ? blocks.find(b => b.id === dialog.id) : undefined;
+  const selected = dialog?.name === 'block' ? blocks.find(b => entryKey(b) === dialog.key) : undefined;
   const close = () => setDialog(null);
 
   return (
@@ -225,14 +234,21 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask })
               revert(); // the store adds it
               if (draggedEl.dataset.taskId) add({ taskId: draggedEl.dataset.taskId, time: timeOf(event) });
             }}
-            eventDrop={({ event }) => handleMove(event)}
-            eventResize={({ event }) => handleMove(event)}
+            eventDrop={({ event, revert }) => handleMove(event, revert)}
+            eventResize={({ event, revert }) => handleMove(event, revert)}
+            // Only the title of a long entry opens it. The rest is free for planning tasks.
+            backgroundEventContent={({ event }) => (
+              <button data-entry-title disabled={!event.extendedProps.saved} onClick={() => open(event)} className="relative z-10 px-1 text-left text-xs text-neutral-300 hover:text-white hover:underline cursor-pointer">
+                {event.title}
+              </button>
+            )}
             eventClick={({ event }) => {
-              if (event.extendedProps.saved) setDialog({ name: 'block', id: event.id });
+              if (event.display !== 'background') open(event);
             }}
-            dateClick={({ date, allDay }) => setDialog({
-              name: 'new', time: allDay ? looseTime(date) : fixedTime(date, new Date(date.getTime() + HOUR)),
-            })}
+            dateClick={({ date, allDay, jsEvent }) => {
+              if ((jsEvent.target as Element).closest('[data-entry-title]')) return;
+              setDialog({ name: 'new', time: allDay ? looseTime(date) : fixedTime(date, new Date(date.getTime() + HOUR)) });
+            }}
             select={({ start, end, allDay, view: { calendar } }) => {
               calendar.unselect();
               setDialog({ name: 'new', time: allDay ? looseTime(start) : fixedTime(start, end) });
@@ -243,10 +259,27 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask })
       </div>
 
       {dialog?.name === 'new' && (
-        <BlockModal suggested={dialog.time} taskId={dialog.taskId} tasks={unfinished} onOpenTask={onOpenTask} onClose={close} />
+        <BlockModal
+          suggested={dialog.time}
+          taskId={dialog.taskId}
+          tasks={unfinished}
+          within={dialog.time && backdropAt(blocks, dialog.time)}
+          onOpenBlock={block => setDialog({ name: 'block', key: entryKey(block) })}
+          onOpenTask={onOpenTask}
+          onClose={close}
+        />
       )}
       {selected && (
-        <BlockModal key={selected.id} block={selected} task={taskOf(selected)} tasks={unfinished} onOpenTask={onOpenTask} onClose={close} />
+        <BlockModal key={entryKey(selected)} block={selected} task={taskOf(selected)} tasks={unfinished} onOpenTask={onOpenTask} onClose={close} />
+      )}
+      {dialog?.name === 'moved' && (
+        <Modal title="This entry repeats" onClose={() => { dialog.undo(); close(); }}>
+          <p className="text-sm text-neutral-300">Which entries do you want to move?</p>
+          <div className="flex flex-wrap justify-end gap-2">
+            <button onClick={() => { change(dialog.block, { time: dialog.time }, 'later'); close(); }} className={secondaryButtonClass}>This and later ones</button>
+            <button autoFocus onClick={() => { change(dialog.block, { time: dialog.time }, 'one'); close(); }} className={primaryButtonClass}>Only this one</button>
+          </div>
+        </Modal>
       )}
       {dialog?.name === 'settings' && planning && <PlanningSettingsModal settings={planning.settings} onClose={close} />}
     </section>

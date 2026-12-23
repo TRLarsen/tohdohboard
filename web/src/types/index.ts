@@ -665,6 +665,30 @@ date: string,
 part: DayPart, };
 
 /**
+ * A day of the week.
+ */
+export type Weekday = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
+
+/**
+ * On which days a time block repeats. It keeps its local time when the clocks
+ * change.
+ */
+export type Repeat = { 
+/**
+ * The days of the week. In a request, no days mean that it doesn't repeat.
+ */
+days: Array<Weekday>, 
+/**
+ * The last day it can be on, as `YYYY-MM-DD`. Without it, it goes on.
+ */
+until?: string, };
+
+/**
+ * Which entries of a repeating time block a change is for.
+ */
+export type RepeatScope = "one" | "later";
+
+/**
  * Time set aside for a task, or for something that isn't on the board. A task
  * can have several.
  */
@@ -682,9 +706,19 @@ taskId?: string,
  */
 title: string, 
 /**
- * When it is.
+ * When it is. For a repeating block that is stored, the first time; in the
+ * reply to `GET /api/blocks`, one of the times in the period.
  */
 time: BlockTime, 
+/**
+ * Set if it repeats.
+ */
+repeat?: Repeat, 
+/**
+ * Days on which it doesn't repeat, as `YYYY-MM-DD`: that entry was deleted
+ * or changed on its own.
+ */
+skipped?: Array<string>, 
 /**
  * When the block was created (RFC 3339 UTC).
  */
@@ -699,7 +733,8 @@ updatedAt: string, };
  */
 export type BlocksData = { 
 /**
- * The blocks in the period, in the order they were created.
+ * The blocks in the period, in the order they were created. A repeating
+ * block is there once for each time, always with the same `id`.
  */
 blocks: Array<TimeBlock>, };
 
@@ -718,7 +753,12 @@ title?: string,
 /**
  * When it is.
  */
-time: BlockTime, };
+time: BlockTime, 
+/**
+ * On which days it repeats. It starts on the first of them that isn't
+ * before `time`.
+ */
+repeat?: Repeat, };
 
 /**
  * Body of `PATCH /api/blocks/{id}`. Fields that are left out stay as they are.
@@ -731,4 +771,9 @@ title?: string,
 /**
  * See `TimeBlock`.
  */
-time?: BlockTime, };
+time?: BlockTime, 
+/**
+ * On which days it repeats from now on. If it is left out and `time` moves
+ * to another day of the week, the block repeats on that day instead.
+ */
+repeat?: Repeat, };

@@ -41,6 +41,46 @@ pub enum BlockTime {
     },
 }
 
+/// A day of the week.
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+#[allow(missing_docs)]
+pub enum Weekday {
+    Mon,
+    Tue,
+    Wed,
+    Thu,
+    Fri,
+    Sat,
+    Sun,
+}
+
+/// On which days a time block repeats. It keeps its local time when the clocks
+/// change.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Repeat {
+    /// The days of the week. In a request, no days mean that it doesn't repeat.
+    pub days: Vec<Weekday>,
+    /// The last day it can be on, as `YYYY-MM-DD`. Without it, it goes on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub until: Option<String>,
+}
+
+/// Which entries of a repeating time block a change is for.
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum RepeatScope {
+    /// Only the one on the given day. It becomes a block of its own.
+    One,
+    /// The one on the given day and all after it. Earlier ones stay as they were.
+    Later,
+}
+
 /// Time set aside for a task, or for something that isn't on the board. A task
 /// can have several.
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -55,8 +95,18 @@ pub struct TimeBlock {
     pub task_id: Option<String>,
     /// What it is for. With a `taskId`, the task's title when the block was made.
     pub title: String,
-    /// When it is.
+    /// When it is. For a repeating block that is stored, the first time; in the
+    /// reply to `GET /api/blocks`, one of the times in the period.
     pub time: BlockTime,
+    /// Set if it repeats.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub repeat: Option<Repeat>,
+    /// Days on which it doesn't repeat, as `YYYY-MM-DD`: that entry was deleted
+    /// or changed on its own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(optional, as = "Option<Vec<String>>"))]
+    pub skipped: Vec<String>,
     /// When the block was created (RFC 3339 UTC).
     pub created_at: String,
     /// When the block was last changed (RFC 3339 UTC).
@@ -71,7 +121,8 @@ pub struct TimeBlock {
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct BlocksData {
-    /// The blocks in the period, in the order they were created.
+    /// The blocks in the period, in the order they were created. A repeating
+    /// block is there once for each time, always with the same `id`.
     pub blocks: Vec<TimeBlock>,
 }
 
@@ -90,6 +141,11 @@ pub struct NewBlock {
     pub title: Option<String>,
     /// When it is.
     pub time: BlockTime,
+    /// On which days it repeats. It starts on the first of them that isn't
+    /// before `time`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub repeat: Option<Repeat>,
 }
 
 /// Body of `PATCH /api/blocks/{id}`. Fields that are left out stay as they are.
@@ -105,4 +161,9 @@ pub struct BlockChanges {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub time: Option<BlockTime>,
+    /// On which days it repeats from now on. If it is left out and `time` moves
+    /// to another day of the week, the block repeats on that day instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub repeat: Option<Repeat>,
 }

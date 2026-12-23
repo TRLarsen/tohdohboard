@@ -1,8 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
-import type { BlockTime, DayPart, Task, TimeBlock } from '@/types';
-import { dateText, dayPartNames, dayPartOrder, looseTime, localDate, timeOnDay, timeText } from '@/lib/calendar';
+import type { BlockTime, DayPart, RepeatScope, Task, TimeBlock, Weekday } from '@/types';
+import { dateText, dayPartNames, dayPartOrder, looseTime, localDate, timeOnDay, timeText, weekdayName, weekdayOf, weekdays } from '@/lib/calendar';
 import { useCalendar } from '@/store/useCalendar';
 import { Field, inputClass, Modal, primaryButtonClass, secondaryButtonClass } from './Modal';
 
@@ -17,6 +17,9 @@ interface BlockModalProps {
   tasks: Task[];
   /** The task of `block`, unless it is gone. */
   task?: Task;
+  /** A long entry at the suggested time, such as "Work". Its title may be covered, so it can be opened from here. */
+  within?: TimeBlock;
+  onOpenBlock?: (block: TimeBlock) => void;
   onOpenTask: (task: Task) => void;
   onClose: () => void;
 }
@@ -30,7 +33,7 @@ function soon(): { start: Date; end: Date } {
   return { start, end: new Date(start.getTime() + HOUR) };
 }
 
-export const BlockModal: React.FC<BlockModalProps> = ({ block, suggested, taskId = '', tasks, task, onOpenTask, onClose }) => {
+export const BlockModal: React.FC<BlockModalProps> = ({ block, suggested, taskId = '', tasks, task, within, onOpenBlock, onOpenTask, onClose }) => {
   const { add, change, remove } = useCalendar();
   const [initial] = useState(() => {
     const time = block?.time ?? suggested;
@@ -51,15 +54,26 @@ export const BlockModal: React.FC<BlockModalProps> = ({ block, suggested, taskId
   const [end, setEnd] = useState(initial.end);
   const [part, setPart] = useState(initial.part);
 
+  const [repeats, setRepeats] = useState(!!block?.repeat);
+  // Null while it only repeats on the day of the week of `date`.
+  const [chosenDays, setChosenDays] = useState<Weekday[] | null>(block?.repeat?.days ?? null);
+  const [until, setUntil] = useState(block?.repeat?.until ?? '');
+  const [scope, setScope] = useState<RepeatScope>('one');
+
+  const days = chosenDays ?? (date ? [weekdayOf(date)] : []);
+  const canSetRepeat = !block?.repeat || scope === 'later';
   const isForTask = !!(block ? block.taskId : chosenTask);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const time = kind === 'fixed' ? timeOnDay(date, start, end) : looseTime(localDate(date), part);
+    const repeat = canSetRepeat && (repeats || block?.repeat)
+      ? { repeat: { days: repeats ? days : [], ...(until && { until }) } }
+      : {};
     if (block) {
-      change(block.id, { time, ...(!isForTask && { title }) });
+      change(block, { time, ...repeat, ...(!isForTask && { title }) }, scope);
     } else {
-      add(isForTask ? { taskId: chosenTask, time } : { title, time });
+      add({ ...(isForTask ? { taskId: chosenTask } : { title }), time, ...repeat });
     }
     onClose();
   };
@@ -67,6 +81,7 @@ export const BlockModal: React.FC<BlockModalProps> = ({ block, suggested, taskId
   return (
     <Modal title={block ? (task?.title ?? block.title) : 'Plan time'} onClose={onClose}>
       <form onSubmit={handleSubmit} className="space-y-4">
+        {block?.repeat && <ScopeChoice scope={scope} onChange={setScope} />}
         {!block && (
           <Field label="For">
             <select value={chosenTask} onChange={e => setChosenTask(e.target.value)} className={inputClass}>
@@ -113,9 +128,42 @@ export const BlockModal: React.FC<BlockModalProps> = ({ block, suggested, taskId
           )}
         </div>
 
+        {canSetRepeat && (
+          <div className="space-y-3">
+            <label className="flex items-center gap-2 text-sm text-neutral-300">
+              <input type="checkbox" checked={repeats} onChange={e => setRepeats(e.target.checked)} className="h-4 w-4 accent-blue-600" />
+              Repeat every week
+            </label>
+            {repeats && (
+              <>
+                <div role="group" aria-label="Days to repeat on" className="flex flex-wrap gap-1.5">
+                  {weekdays.map(day => {
+                    const on = days.includes(day);
+                    return (
+                      <button
+                        key={day}
+                        type="button"
+                        aria-pressed={on}
+                        aria-label={weekdayName(day, 'long')}
+                        onClick={() => setChosenDays(on ? days.filter(d => d !== day) : [...days, day])}
+                        className={`px-2.5 py-1.5 text-sm rounded-md border transition-colors ${on ? 'bg-blue-600 border-blue-600 text-white' : 'bg-neutral-800 border-neutral-700 text-neutral-400 hover:text-neutral-200'}`}
+                      >
+                        {weekdayName(day, 'short')}
+                      </button>
+                    );
+                  })}
+                </div>
+                <Field label="Last day (optional)">
+                  <input type="date" value={until} min={date} onChange={e => setUntil(e.target.value)} className={inputClass} />
+                </Field>
+              </>
+            )}
+          </div>
+        )}
+
         <div className="flex flex-wrap items-center gap-2">
           {block && (
-            <button type="button" onClick={() => { remove(block.id); onClose(); }} className={secondaryButtonClass}>
+            <button type="button" onClick={() => { remove(block, scope); onClose(); }} className={secondaryButtonClass}>
               Remove from calendar
             </button>
           )}
@@ -124,7 +172,12 @@ export const BlockModal: React.FC<BlockModalProps> = ({ block, suggested, taskId
               Open task
             </button>
           )}
-          <button type="submit" disabled={kind === 'fixed' && start === end} className={`${primaryButtonClass} ml-auto`}>
+          {within && onOpenBlock && (
+            <button type="button" onClick={() => onOpenBlock(within)} className={`${secondaryButtonClass} max-w-full truncate`}>
+              Change “{within.title}” instead
+            </button>
+          )}
+          <button type="submit" disabled={(kind === 'fixed' && start === end) || (canSetRepeat && repeats && days.length === 0)} className={`${primaryButtonClass} ml-auto`}>
             {block ? 'Save' : 'Add'}
           </button>
         </div>
@@ -132,3 +185,16 @@ export const BlockModal: React.FC<BlockModalProps> = ({ block, suggested, taskId
     </Modal>
   );
 };
+
+/** Asks which entries of a repeating block a change is for. */
+const ScopeChoice: React.FC<{ scope: RepeatScope; onChange: (scope: RepeatScope) => void }> = ({ scope, onChange }) => (
+  <fieldset className="flex flex-wrap gap-x-5 gap-y-2 text-sm text-neutral-300">
+    <legend className="mb-1 text-xs font-medium text-neutral-500 uppercase">This entry repeats. Change</legend>
+    {([['one', 'Only this one'], ['later', 'This and later ones']] as const).map(([value, name]) => (
+      <label key={value} className="flex items-center gap-2 py-1">
+        <input type="radio" name="scope" checked={scope === value} onChange={() => onChange(value)} className="h-4 w-4 accent-blue-600" />
+        {name}
+      </label>
+    ))}
+  </fieldset>
+);
