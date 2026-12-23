@@ -41,9 +41,19 @@ updatedAt: string,
  */
 dueDate?: string, 
 /**
+ * Optional time on `dueDate`, as local time written as `HH:MM`. Without it,
+ * the task is due at the end of the day. Means nothing without `dueDate`.
+ */
+dueTime?: string, 
+/**
  * Optional day the task is planned to start, stored like `dueDate`.
  */
 startDate?: string, 
+/**
+ * Optional time on `startDate`, stored like `dueTime`. Without it, the task
+ * starts at the beginning of the day.
+ */
+startTime?: string, 
 /**
  * Id of the `Goal` the task works towards. The goal may no longer exist.
  */
@@ -147,9 +157,19 @@ updatedAt: string,
  */
 dueDate?: string, 
 /**
+ * Optional time on `dueDate`, as local time written as `HH:MM`. Without it,
+ * the task is due at the end of the day. Means nothing without `dueDate`.
+ */
+dueTime?: string, 
+/**
  * Optional day the task is planned to start, stored like `dueDate`.
  */
 startDate?: string, 
+/**
+ * Optional time on `startDate`, stored like `dueTime`. Without it, the task
+ * starts at the beginning of the day.
+ */
+startTime?: string, 
 /**
  * Id of the `Goal` the task works towards. The goal may no longer exist.
  */
@@ -799,22 +819,54 @@ time?: BlockTime,
 repeat?: Repeat, };
 
 /**
- * A time during which a task was in the column for work (`workColumn` in
- * `PlanningSettings`).
+ * A part of a worked session that counts as worked.
+ */
+export type WorkPart = { 
+/**
+ * When it starts (RFC 3339 UTC).
+ */
+start: string, 
+/**
+ * When it ends (RFC 3339 UTC).
+ */
+end: string, 
+/**
+ * How many tasks were worked on at once. The time is split evenly between
+ * them, so that half of it counts if this is 2.
+ */
+splitBetween: number, };
+
+/**
+ * A time during which a task was worked on: when it was in the column for work
+ * (`workColumn` in `PlanningSettings`), unless that was corrected by hand.
  */
 export type WorkSession = { 
+/**
+ * Unique identifier, given by the server. Stays the same when the session
+ * is corrected.
+ */
+id: string, 
 /**
  * Id of the task.
  */
 taskId: string, 
 /**
- * When the task came into the column (RFC 3339 UTC).
+ * When it started (RFC 3339 UTC).
  */
 start: string, 
 /**
- * When it left the column (RFC 3339 UTC). Missing while it is still there.
+ * When it ended (RFC 3339 UTC). Missing while it goes on.
  */
-end?: string, };
+end?: string, 
+/**
+ * Whether it was corrected or added by hand.
+ */
+edited: boolean, 
+/**
+ * What counts of it, until now if it goes on. A gap is a pause for a short
+ * task.
+ */
+parts: Array<WorkPart>, };
 
 /**
  * Reply to `GET /api/worked`.
@@ -825,3 +877,34 @@ export type WorkedData = {
  * which they started. Their start and end can be outside it.
  */
 sessions: Array<WorkSession>, };
+
+/**
+ * Body of `POST /api/worked`: worked time that wasn't recorded.
+ */
+export type NewWork = { 
+/**
+ * Id of the task. It has to be on the board.
+ */
+taskId: string, 
+/**
+ * Start, as RFC 3339 with an offset.
+ */
+start: string, 
+/**
+ * End, as RFC 3339 with an offset.
+ */
+end: string, };
+
+/**
+ * Body of `PATCH /api/worked/{id}`. Fields that are left out stay as they are,
+ * so a session that goes on still does if only its start is corrected.
+ */
+export type WorkChanges = { 
+/**
+ * Start, as RFC 3339 with an offset.
+ */
+start?: string, 
+/**
+ * End, as RFC 3339 with an offset.
+ */
+end?: string, };

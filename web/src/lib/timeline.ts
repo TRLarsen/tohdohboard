@@ -1,5 +1,6 @@
 import type { BlockTime, DayPart, Task, TimeBlock, WorkSession } from '@/types';
-import { dateText, fixedTime, isBackdrop, localDate, looseTime } from './calendar.ts';
+import { formatTime } from './board.ts';
+import { dateText, fixedTime, isBackdrop, localDate, looseTime, timeText } from './calendar.ts';
 
 const MINUTE = 60 * 1000;
 const DAY = 24 * 60;
@@ -120,9 +121,9 @@ const at = (day: Date, minute: number) => new Date(day.getFullYear(), day.getMon
  * How finely time can be set by dragging, in minutes, so that a step is a few pixels wide. Null if
  * an hour is too narrow; then only the day can be set.
  */
-export function snapFor({ days, from, to }: Scale, width: number): number | null {
+export function snapFor({ days, from, to }: Scale, width: number, steps = [15, 30, 60]): number | null {
   const hour = width / (days.length * (to - from));
-  return [15, 30, 60].find(minutes => (hour * minutes) / 60 >= 4) ?? null;
+  return steps.find(minutes => (hour * minutes) / 60 >= 4) ?? null;
 }
 
 /** What is being dragged. */
@@ -144,7 +145,7 @@ export function draggedTime(scale: Scale, drag: DragKind, fromX: number, toX: nu
     if (snap === null) return time;
     const start = new Date(time.start);
     const end = at(day, Math.round(target.minute / snap) * snap);
-    return fixedTime(start, new Date(Math.max(end.getTime(), start.getTime() + 15 * MINUTE)));
+    return fixedTime(start, new Date(Math.max(end.getTime(), start.getTime() + Math.min(15, snap) * MINUTE)));
   }
   const origin = pointAt(scale, fromX);
   const days = target.day - origin.day;
@@ -157,13 +158,77 @@ export function draggedTime(scale: Scale, drag: DragKind, fromX: number, toX: nu
   return fixedTime(moved(time.start), moved(time.end));
 }
 
+/** When a task is planned to start: at the beginning of the day, unless it has a time. */
+export const startOf = (task: Task) => (task.startDate ? localDate(task.startDate, task.startTime) : undefined);
+
+/** When a task becomes late: at the end of the day it is due, unless it has a time. */
+export const deadlineOf = (task: Task) =>
+  (task.dueDate ? localDate(task.dueDate, task.dueTime, task.dueTime ? 0 : 1) : undefined);
+
+/** Whether the deadline has passed. A finished task counts too. */
+export function isLate(task: Task, now = new Date()): boolean {
+  const deadline = deadlineOf(task);
+  return !!deadline && deadline <= now;
+}
+
+/** An end of a task's line: its start or its deadline. */
+export type LineEnd = 'start' | 'due';
+
+/** A date, and a time ("HH:MM") if it isn't for the whole day. */
+export interface DateAndTime {
+  date: string;
+  time?: string;
+}
+
+/** Few enough days that an end of a line without a time gets one when it is dragged. */
+const isShort = ({ days }: Scale) => days.length <= 3;
+
+/**
+ * As `snapFor`, for an end of a task's line. In longer views only a time that is already set can be
+ * dragged, in steps of up to six hours. An end without one then stays for the whole day.
+ */
+export function snapForEnd(scale: Scale, task: Task, end: LineEnd, width: number): number | null {
+  if (isShort(scale)) return snapFor(scale, width);
+  const time = end === 'start' ? task.startTime : task.dueTime;
+  return time ? snapFor(scale, width, [15, 30, 60, 120, 180, 360]) : null;
+}
+
+/**
+ * What dragging an end of a task's line from one position to another means. With `snap` it sets the
+ * time too. In a view of a few days, the edge of a day then means the whole day. Without `snap` it
+ * changes only the day.
+ * The start can't pass the deadline, nor the other way around.
+ */
+export function draggedEnd(scale: Scale, task: Task, end: LineEnd, fromX: number, toX: number, snap: number | null): DateAndTime {
+  const { days, from, to } = scale;
+  const [date, time] = end === 'start' ? [task.startDate, task.startTime] : [task.dueDate, task.dueTime];
+  const place = between(0, toX, 1) * days.length;
+  const edge = Math.round(place);
+  let moved: DateAndTime;
+  const isWholeDay = isShort(scale) && snap !== null && Math.abs(place - edge) * (to - from) * 60 < snap / 2;
+  if (snap !== null && !isWholeDay) {
+    const { day, minute } = pointAt(scale, toX);
+    const target = at(days[day], Math.round(minute / snap) * snap);
+    moved = { date: dateText(target), time: timeText(target) };
+  } else if (snap === null && date && time) {
+    moved = { date: dateText(localDate(date, '00:00', Math.round((toX - fromX) * days.length))), time };
+  } else {
+    moved = { date: dateText(days[between(0, end === 'start' ? edge : edge - 1, days.length - 1)]) };
+  }
+  const [starts, due] = end === 'start'
+    ? [localDate(moved.date, moved.time), deadlineOf(task)]
+    : [startOf(task), deadlineOf({ ...task, dueDate: moved.date, dueTime: moved.time })];
+  if (!starts || !due || starts < due) return moved;
+  return end === 'start' ? { date: task.dueDate!, time: task.dueTime } : { date: task.startDate!, time: task.startTime };
+}
+
 /** The time from one position to another, for a new entry. */
 export function selectedTime(scale: Scale, x1: number, x2: number, snap: number | null): BlockTime {
   const [first, last] = [pointAt(scale, Math.min(x1, x2)), pointAt(scale, Math.max(x1, x2))];
   if (snap === null) return looseTime(scale.days[first.day]);
   const start = at(scale.days[first.day], Math.floor(first.minute / snap) * snap);
   const end = at(scale.days[last.day], Math.ceil(last.minute / snap) * snap);
-  return fixedTime(start, new Date(Math.max(end.getTime(), start.getTime() + 15 * MINUTE)));
+  return fixedTime(start, new Date(Math.max(end.getTime(), start.getTime() + Math.min(15, snap) * MINUTE)));
 }
 
 /** From when to when a block is drawn. A loose one fills its part of the day. */
@@ -175,8 +240,14 @@ export function drawnSpan(time: BlockTime): [Date, Date] {
   return [at(day, from * 60), at(day, to * 60)];
 }
 
-/** The end of the day a task is due, which is when it becomes late. */
-export const deadlineOf = (task: Task) => (task.dueDate ? localDate(task.dueDate, '00:00', 1) : undefined);
+/** The task that is being worked on: of those in the column for work, the one that came there last. */
+export function currentTask(tasks: Task[], sessions: WorkSession[], workColumn?: string): Task | undefined {
+  // Its worked time is missing in past periods.
+  const since = (task: Task) => sessions.find(s => s.taskId === task.id && !s.end)?.start ?? '';
+  return tasks
+    .filter(t => t.status === workColumn)
+    .sort((a, b) => since(b).localeCompare(since(a)) || b.updatedAt.localeCompare(a.updatedAt))[0];
+}
 
 /** One line of the diagram. */
 export interface Row {
@@ -211,7 +282,7 @@ export function rowsFor(
     const deadline = deadlineOf(task);
     if (deadline && deadline > start && deadline <= scale.end) return true;
     if (detailed) return false;
-    const begins = task.startDate ? localDate(task.startDate) : undefined;
+    const begins = startOf(task);
     return !!always?.has(task.id) || ((!!begins || !!deadline) && (!begins || begins < scale.end) && (!deadline || deadline > start));
   });
   const known = new Set(tasks.map(t => t.id));
@@ -225,30 +296,46 @@ export function rowsFor(
   const firstTime = (row: Row) => Math.min(
     ...row.blocks.map(b => drawnSpan(b.time)[0].getTime()),
     ...row.sessions.map(s => Date.parse(s.start)),
-    row.task?.startDate ? localDate(row.task.startDate).getTime() : Infinity,
+    startOf(row.task ?? ({} as Task))?.getTime() ?? Infinity,
     deadlineOf(row.task ?? ({} as Task))?.getTime() ?? Infinity,
   );
   const byTime = (a: Row, b: Row) => (firstTime(a) < firstTime(b) ? -1 : firstTime(a) > firstTime(b) ? 1 : 0);
   return [...rows.sort(byTime), ...gone.values()];
 }
 
-/** Parts of a worked session, split at the deadline. One that goes on ends now. */
-export function workedParts(session: WorkSession, deadline: Date | undefined, now: Date): { start: Date; end: Date; late: boolean }[] {
-  const start = new Date(session.start);
-  const end = session.end ? new Date(session.end) : now;
-  if (!deadline || end <= deadline) return [{ start, end, late: false }];
-  if (start >= deadline) return [{ start, end, late: true }];
-  return [{ start, end: deadline, late: false }, { start: deadline, end, late: true }];
+const lengthOf = (start: Date, end: Date) => Math.max(0, end.getTime() - start.getTime()) / MINUTE;
+
+/** The parts of a worked session that count, split at the deadline. `share` is how much of the time counts. */
+export function workedParts(session: WorkSession, deadline?: Date): { start: Date; end: Date; late: boolean; share: number }[] {
+  return session.parts.flatMap(part => {
+    const [start, end, share] = [new Date(part.start), new Date(part.end), 1 / part.splitBetween];
+    if (!deadline || end <= deadline) return [{ start, end, late: false, share }];
+    if (start >= deadline) return [{ start, end, late: true, share }];
+    return [{ start, end: deadline, late: false, share }, { start: deadline, end, late: true, share }];
+  });
 }
 
+/** How many minutes of a worked session count, between two times if they are given. */
+export function countedMinutes(session: WorkSession, from?: Date, to?: Date): number {
+  const counted = workedParts(session).reduce((sum, { start, end, share }) =>
+    sum + share * lengthOf(from && from > start ? from : start, to && to < end ? to : end), 0);
+  return Math.round(counted);
+}
+
+/** Whether less than the whole session counts, because of other tasks. */
+export const isSplit = ({ parts }: WorkSession) => parts.length !== 1 || parts[0].splitBetween > 1;
+
 /** How many minutes longer a task was worked on than planned in the period, or 0. */
-export function minutesOver(row: Row, scale: Scale, now: Date): number {
-  const length = (start: Date, end: Date) => Math.max(0,
-    Math.min(end.getTime(), scale.end.getTime()) - Math.max(start.getTime(), scale.days[0].getTime())) / MINUTE;
+export function minutesOver(row: Row, scale: Scale): number {
+  const [from, to] = [scale.days[0], scale.end];
   let planned = 0;
-  for (const { time } of row.blocks) if (time.kind === 'fixed') planned += length(new Date(time.start), new Date(time.end));
+  for (const { time } of row.blocks) {
+    if (time.kind !== 'fixed') continue;
+    const [start, end] = [new Date(time.start), new Date(time.end)];
+    planned += lengthOf(start < from ? from : start, end > to ? to : end);
+  }
   if (planned === 0) return 0;
-  const worked = row.sessions.reduce((sum, s) => sum + length(new Date(s.start), s.end ? new Date(s.end) : now), 0);
+  const worked = row.sessions.reduce((sum, s) => sum + countedMinutes(s, from, to), 0);
   return Math.max(0, Math.round(worked - planned));
 }
 
@@ -258,11 +345,14 @@ export function durationText(minutes: number): string {
   return [hours > 0 && `${hours} h`, (rest > 0 || hours === 0) && `${rest} min`].filter(Boolean).join(' ');
 }
 
-/** When a task is due, as seen from `today`. */
-export function dueText(dueDate: string, today: string): string {
-  const days = countDays(localDate(today), localDate(dueDate));
+/** When a task is due, as seen from `now`. */
+export function dueText({ dueDate, dueTime }: Pick<Task, 'dueDate' | 'dueTime'>, now: Date): string {
+  if (!dueDate) return '';
+  const days = countDays(midnight(now), localDate(dueDate));
   if (days < 0) return days === -1 ? 'due yesterday' : `${-days} days overdue`;
-  return days === 0 ? 'due today' : days === 1 ? 'due tomorrow' : `due in ${days} days`;
+  const time = dueTime ? ` at ${formatTime(dueTime)}` : '';
+  if (days === 0) return dueTime && localDate(dueDate, dueTime) <= now ? `was due${time}` : `due today${time}`;
+  return days === 1 ? `due tomorrow${time}` : `due in ${days} days`;
 }
 
 /** Puts spans that overlap on different levels. Returns the level of each. */

@@ -208,10 +208,58 @@ async fn worked_time_follows_the_chosen_column() {
     assert_eq!(t.get(&uri).await.json(), json!({ "sessions": [] }));
 
     std::fs::write(t.path("moves.jsonl"), history.join("\n")).unwrap();
-    let session = json!({ "taskId": "a", "start": "2026-01-05T16:00:00.000Z", "end": "2026-01-05T17:00:00.000Z" });
+    let (start, end) = ("2026-01-05T16:00:00.000Z", "2026-01-05T17:00:00.000Z");
+    let part = json!({ "start": start, "end": end, "splitBetween": 1 });
+    let session = json!({ "id": format!("a@{start}"), "taskId": "a", "start": start, "end": end, "edited": false, "parts": [part] });
     assert_eq!(t.get(&uri).await.json(), json!({ "sessions": [session] }));
 
     send(&t, "PATCH", "/api/planning/settings", json!({ "workColumn": "review" })).await;
-    let session = json!({ "taskId": "a", "start": "2026-01-05T17:00:00.000Z" });
-    assert_eq!(t.get(&uri).await.json(), json!({ "sessions": [session] }));
+    let sessions = t.get(&uri).await.json()["sessions"].clone();
+    assert_eq!((&sessions[0]["start"], &sessions[0]["end"], &sessions[1]), (&json!(end), &Value::Null, &Value::Null));
+}
+
+#[tokio::test]
+async fn worked_time_can_be_corrected() {
+    let t = TestApp::new("");
+    send(&t, "PUT", "/api/data", json!({ "tasks": [{ "id": "a", "status": "doing" }, { "id": "b", "status": "todo" }] })).await;
+    // Left in the column over night.
+    let history = json!({ "at": "2026-01-05T16:00:00.000Z", "taskId": "a", "from": { "status": "todo" }, "to": { "status": "doing" } });
+    std::fs::write(t.path("moves.jsonl"), history.to_string()).unwrap();
+    let worked = async || {
+        let sessions = t.get(&format!("/api/worked?start={}&end={}", MONDAY.0, MONDAY.1)).await.json()["sessions"].clone();
+        sessions.as_array().unwrap().clone()
+    };
+    let hours = |sessions: &[Value]| -> Vec<String> {
+        let hour = |time: &Value| time.as_str().map_or("now".to_owned(), |t| t[11..16].to_owned());
+        sessions.iter().map(|s| format!("{} {}-{}", s["taskId"].as_str().unwrap(), hour(&s["start"]), hour(&s["end"]))).collect()
+    };
+    let uri = |session: &Value| format!("/api/worked/{}", session["id"].as_str().unwrap());
+    let recorded = uri(&worked().await[0]);
+
+    // It still goes on if only the start is corrected.
+    assert_eq!(send(&t, "PATCH", &recorded, json!({ "start": "2026-01-05T08:30:00-07:00" })).await.status, StatusCode::NO_CONTENT);
+    assert_eq!(hours(&worked().await), ["a 15:30-now"]);
+    assert_eq!(send(&t, "PATCH", &recorded, json!({ "end": "2026-01-05T11:00:00-07:00" })).await.status, StatusCode::NO_CONTENT);
+
+    let new = |task: &str, start: &str, end: &str| json!({ "taskId": task, "start": start, "end": end });
+    let res = send(&t, "POST", "/api/worked", new("b", "2026-01-05T17:00:00Z", "2026-01-05T19:00:00Z")).await;
+    assert_eq!(res.status, StatusCode::NO_CONTENT, "{}", res.text);
+    let sessions = worked().await;
+    assert_eq!(hours(&sessions), ["a 15:30-18:00", "b 17:00-19:00"]);
+    assert_eq!(sessions[0]["parts"][1]["splitBetween"], 2);
+
+    for refused in [
+        new("gone", "2026-01-05T20:00:00Z", "2026-01-05T21:00:00Z"),
+        new("b", "2026-01-05T18:00:00Z", "2026-01-05T21:00:00Z"),
+        new("b", "2026-01-05T21:00:00Z", "2026-01-05T20:00:00Z"),
+        new("b", "2026-01-05T20:00:00Z", "2999-01-05T21:00:00Z"),
+    ] {
+        assert_eq!(send(&t, "POST", "/api/worked", refused).await.status, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    for session in &sessions {
+        assert_eq!(t.send("DELETE", &uri(session), &[], None).await.status, StatusCode::NO_CONTENT);
+    }
+    assert_eq!(worked().await, Vec::<Value>::new());
+    assert_eq!(t.send("DELETE", &uri(&sessions[1]), &[], None).await.status, StatusCode::NOT_FOUND);
 }

@@ -9,7 +9,8 @@
 bind = "0.0.0.0:3001"
 
 # Directory holding data.json (the board), archive.json, planning.json (goals
-# and sprints), blocks.json (planned time) and moves.jsonl (when tasks changed columns).
+# and sprints), blocks.json (planned time), moves.jsonl (when tasks changed columns)
+# and worked.json (corrections to worked time).
 # A leading "~" is the home directory.
 data_dir = "~/.tohdohboard"
 

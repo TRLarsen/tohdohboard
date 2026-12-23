@@ -17,6 +17,8 @@ interface BlockModalProps {
   tasks: Task[];
   /** The task of `block`, unless it is gone. */
   task?: Task;
+  /** Switches to adding worked time. Only for a new block. */
+  onAddWork?: (taskId: string) => void;
   onOpenTask: (task: Task) => void;
   onClose: () => void;
 }
@@ -30,7 +32,7 @@ function soon(): { start: Date; end: Date } {
   return { start, end: new Date(start.getTime() + HOUR) };
 }
 
-export const BlockModal: React.FC<BlockModalProps> = ({ block, suggested, taskId = '', tasks, task, onOpenTask, onClose }) => {
+export const BlockModal: React.FC<BlockModalProps> = ({ block, suggested, taskId = '', tasks, task, onAddWork, onOpenTask, onClose }) => {
   const { add, change, remove } = useCalendar();
   const [initial] = useState(() => {
     const time = block?.time ?? suggested;
@@ -60,6 +62,7 @@ export const BlockModal: React.FC<BlockModalProps> = ({ block, suggested, taskId
 
   const days = chosenDays ?? (date ? [weekdayOf(date)] : []);
   const canSetRepeat = !block?.repeat || scope === 'later';
+  const taskToOpen = block ? task : tasks.find(t => t.id === chosenTask);
   const isForTask = !!(block ? block.taskId : chosenTask);
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -170,9 +173,14 @@ export const BlockModal: React.FC<BlockModalProps> = ({ block, suggested, taskId
               Remove from calendar
             </button>
           )}
-          {task && (
-            <button type="button" onClick={() => { onClose(); onOpenTask(task); }} className={secondaryButtonClass}>
-              Open task
+          {!block && onAddWork && (
+            <button type="button" onClick={() => onAddWork(chosenTask)} className={secondaryButtonClass}>
+              Add worked time instead
+            </button>
+          )}
+          {taskToOpen && (
+            <button type="button" onClick={() => { onClose(); onOpenTask(taskToOpen); }} className={secondaryButtonClass}>
+              Edit task and dates
             </button>
           )}
           <button type="submit" disabled={(kind === 'fixed' && start === end) || (canSetRepeat && repeats && days.length === 0)} className={`${primaryButtonClass} ml-auto`}>

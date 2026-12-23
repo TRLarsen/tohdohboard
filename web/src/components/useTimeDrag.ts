@@ -1,16 +1,19 @@
 'use client';
 
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import type { BlockTime, TimeBlock } from '@/types';
-import { draggedTime, selectedTime, snapFor, type Scale } from '@/lib/timeline';
+import type { BlockTime, Task, TimeBlock } from '@/types';
+import { fixedTime, localDate, looseTime } from '@/lib/calendar';
+import { draggedEnd, draggedTime, selectedTime, snapFor, snapForEnd, type LineEnd, type Scale } from '@/lib/timeline';
 
 /** What the pointer is dragging. */
 export type Drag =
   /** A task from the list. */
   | { kind: 'new'; taskId: string }
   | { kind: 'move' | 'resize'; block: TimeBlock }
-  /** Free time, on the line of a task or on none. */
-  | { kind: 'select'; taskId?: string };
+  /** An end of a task's line. The new time is then a moment or, for a whole day, a loose time. */
+  | { kind: LineEnd; task: Task }
+  /** Free time, on the line of a task or on none. `worked` if it is where worked time is shown. */
+  | { kind: 'select'; taskId?: string; worked?: boolean };
 
 interface Pointer {
   drag: Drag;
@@ -48,7 +51,17 @@ export function useTimeDrag(axisRef: RefObject<HTMLElement | null>, scale: Scale
       const outside = e.clientX < axis.left || e.clientX > axis.right || e.clientY < axis.top || e.clientY > axis.bottom;
       if (drag.kind === 'new' && outside) return null;
       const x = (clientX: number) => (clientX - axis.left) / axis.width;
-      const snap = snapFor(latest.current.scale, axis.width);
+      const step = 'task' in drag
+        ? snapForEnd(latest.current.scale, drag.task, drag.kind, axis.width)
+        : snapFor(latest.current.scale, axis.width);
+      // Holding Shift sets the time to the minute.
+      const snap = step !== null && e.shiftKey ? 1 : step;
+      if ('task' in drag) {
+        const { scale } = latest.current;
+        const { date, time } = draggedEnd(scale, drag.task, drag.kind, x(pointer.fromX), x(e.clientX), snap);
+        const moment = localDate(date, time);
+        return time ? fixedTime(moment, moment) : looseTime(moment);
+      }
       if (drag.kind === 'select') return selectedTime(latest.current.scale, x(pointer.fromX), x(e.clientX), snap);
       const what = drag.kind === 'new' ? { kind: drag.kind } : { kind: drag.kind, time: drag.block.time };
       return draggedTime(latest.current.scale, what, x(pointer.fromX), x(e.clientX), snap);

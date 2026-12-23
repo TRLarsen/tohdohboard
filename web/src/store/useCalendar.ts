@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { BlockChanges, NewBlock, RepeatScope, TimeBlock, WorkSession } from '@/types';
+import type { BlockChanges, NewBlock, NewWork, RepeatScope, TimeBlock, WorkChanges, WorkSession } from '@/types';
 import { dayOf, entryKey, toRfc3339 } from '@/lib/calendar';
 import { blocksApi } from '@/lib/storage/blocksApi';
 import { RefusedError } from '@/lib/storage/request';
@@ -32,6 +32,13 @@ interface CalendarState {
   /** `scope` says which entries to change if the block repeats. */
   change: (block: TimeBlock, changes: BlockChanges, scope?: RepeatScope) => Promise<boolean>;
   remove: (block: TimeBlock, scope?: RepeatScope) => Promise<boolean>;
+  /**
+   * These correct worked time. What counts of it depends on the other tasks, so they show the change
+   * when the server has answered. If saving it fails, they tell the user and return false.
+   */
+  addWork: (work: NewWork) => Promise<boolean>;
+  changeWork: (id: string, changes: WorkChanges) => Promise<boolean>;
+  removeWork: (id: string) => Promise<boolean>;
 }
 
 export const useCalendar = create<CalendarState>((set, get) => {
@@ -106,5 +113,12 @@ export const useCalendar = create<CalendarState>((set, get) => {
       const key = entryKey(block);
       return save(get().blocks.filter(b => entryKey(b) !== key), () => blocksApi.delete(block.id, entriesOf(block, scope)));
     },
+
+    addWork: work => save(get().blocks, async () => {
+      await useStore.getState().flushInOrder();
+      await blocksApi.addWork(work);
+    }),
+    changeWork: (id, changes) => save(get().blocks, () => blocksApi.changeWork(id, changes)),
+    removeWork: id => save(get().blocks, () => blocksApi.deleteWork(id)),
   };
 });
