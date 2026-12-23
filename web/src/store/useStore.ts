@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { Task, Context, Column, ArchivedTask, TohdohBoardData } from '@/types';
 import { BoardChangedError, httpStorageProvider as storageProvider } from '@/lib/storage/HttpStorageProvider';
-import { withDueDate } from '@/lib/board';
+import { withFields, type TaskFields } from '@/lib/board';
 import { isEqual, mergeBoards } from '@/lib/mergeBoards';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -54,6 +54,8 @@ interface BoardState {
   loading: boolean;
   /** Tells the user that a change was not saved. */
   saveNotice: string | null;
+  /** Goes up whenever the server has a board we didn't know before. */
+  serverChanges: number;
   editMode: boolean;
   collapsedLanes: string[];
   archiveOpen: boolean;
@@ -70,7 +72,8 @@ interface BoardState {
   save: () => Promise<void>;
   refresh: () => Promise<void>;
   dismissSaveNotice: () => void;
-  addTask: (title: string, description: string, status: string, contextId: string, dueDate?: string) => Promise<void>;
+  /** Returns the new task's id at once; the task is saved in the background. */
+  addTask: (fields: TaskFields) => string;
   /** `openedAs` is the task as it was when the user started editing it. */
   updateTask: (task: Task, openedAs?: Task) => Promise<void>;
   deleteTask: (taskId: string) => Promise<void>;
@@ -90,6 +93,7 @@ interface BoardState {
 
   setArchiveOpen: (open: boolean) => void;
   loadArchive: () => Promise<void>;
+  changeOnServer: (request: () => Promise<void>) => Promise<void>;
   changeArchive: (request: () => Promise<void>) => Promise<void>;
   archiveTasks: (taskIds: string[]) => Promise<void>;
   restoreTasks: (taskIds: string[]) => Promise<void>;
@@ -101,6 +105,7 @@ export const useStore = create<BoardState>((set, get) => ({
   columns: [],
   loading: true,
   saveNotice: null,
+  serverChanges: 0,
   editMode: false,
   collapsedLanes: readCollapsedLanes(),
   archiveOpen: false,
@@ -136,6 +141,7 @@ export const useStore = create<BoardState>((set, get) => ({
       // Without a loaded board there is nothing to compare with.
       set({ ...shown(latest), ...(!isEqual(local, EMPTY) && { saveNotice: NEVER_LOADED }) });
     }
+    if (!isEqual(synced, latest)) set({ serverChanges: get().serverChanges + 1 });
     synced = latest;
   },
 
@@ -148,6 +154,7 @@ export const useStore = create<BoardState>((set, get) => ({
       try {
         await storageProvider.saveData(board);
         synced = board;
+        set({ serverChanges: get().serverChanges + 1 });
         break;
       } catch (error) {
         if (!(error instanceof BoardChangedError) || attempt === 4) throw error;
@@ -198,20 +205,16 @@ export const useStore = create<BoardState>((set, get) => ({
 
   dismissSaveNotice: () => set({ saveNotice: null }),
 
-  addTask: async (title, description, status, contextId, dueDate) => {
-    const newTask: Task = withDueDate({
+  addTask: (fields) => {
+    const newTask: Task = withFields({
       id: uuidv4(),
-      title,
-      description,
-      status,
-      contextId,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
-    }, dueDate);
-    
-    const updatedTasks = [...get().tasks, newTask];
-    set({ tasks: updatedTasks });
-    await get().save();
+    }, fields);
+
+    set({ tasks: [...get().tasks, newTask] });
+    get().save();
+    return newTask.id;
   },
 
   updateTask: async (task, openedAs) => {
@@ -348,21 +351,26 @@ export const useStore = create<BoardState>((set, get) => ({
     }
   },
 
-  // The server moves tasks between its board and the archive, so it needs our unsaved changes
+  // For actions in which the server itself uses or changes the board. It needs our unsaved changes
   // first (it can't archive a task it doesn't know), and we need its board afterwards.
-  changeArchive: (request) => {
-    lastSave = lastSave.then(async () => {
-      try {
-        await get().flush();
-        await request();
-        await get().sync();
-      } catch (error) {
-        console.error('Failed to change the archive', error);
-        set({ saveNotice: ARCHIVE_FAILED });
-      }
-      if (get().archiveOpen) await get().loadArchive();
+  changeOnServer: (request) => {
+    const result = lastSave.then(async () => {
+      await get().flush();
+      await request();
+      await get().sync();
     });
-    return lastSave;
+    lastSave = result.catch(() => {}); // the caller handles it; the next save still has to run
+    return result;
+  },
+
+  changeArchive: async (request) => {
+    try {
+      await get().changeOnServer(request);
+    } catch (error) {
+      console.error('Failed to change the archive', error);
+      set({ saveNotice: ARCHIVE_FAILED });
+    }
+    if (get().archiveOpen) await get().loadArchive();
   },
 
   archiveTasks: (taskIds) => get().changeArchive(() => storageProvider.archiveTasks(taskIds)),

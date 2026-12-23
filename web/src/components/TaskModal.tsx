@@ -3,11 +3,14 @@
 import React, { useState } from 'react';
 import { Task, Column as ColumnType } from '@/types';
 import { X, Trash2, Archive } from 'lucide-react';
+import type { TaskFields } from '@/lib/board';
+import { usePlanning } from '@/store/usePlanning';
+import { GoalOptions } from './GoalOptions';
 
 interface TaskModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSave: (title: string, description: string, status: string, contextId: string, dueDate?: string) => void;
+  onSave: (fields: TaskFields, inSprint: boolean) => void;
   onDelete?: (taskId: string) => void;
   onArchive?: (taskId: string) => void;
   task?: Task;
@@ -34,6 +37,13 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const [status, setStatus] = useState<string>(
     task?.status || defaultStatus || (columns.length > 0 ? columns[0].id : '')
   );
+  const { planning, sprintOnly } = usePlanning();
+  const sprint = planning?.sprint;
+  // A new task joins the sprint if only the sprint is shown. Otherwise it would seem to vanish.
+  const wasInSprint = task ? !!sprint?.tasks.some(t => t.taskId === task.id) : !!sprint && sprintOnly;
+  const [inSprint, setInSprint] = useState(wasInSprint);
+  const [startDate, setStartDate] = useState(task?.startDate || '');
+  const [goalId, setGoalId] = useState(task?.goalId || '');
   const [dueDate, setDueDate] = useState(task?.dueDate || '');
   const [contextId, setContextId] = useState(
     task?.contextId || defaultContextId || (contexts.length > 0 ? contexts[0].id : '')
@@ -44,13 +54,13 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !contextId || !status) return;
-    onSave(title, description, status, contextId, dueDate || undefined);
+    onSave({ title, description, status, contextId, startDate, dueDate, goalId }, inSprint);
     onClose();
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-      <div className="w-full max-w-md bg-neutral-900 border border-neutral-800 rounded-xl shadow-2xl overflow-hidden">
+      <div className="w-full max-w-md max-h-full overflow-y-auto bg-neutral-900 border border-neutral-800 rounded-xl shadow-2xl">
         <div className="flex items-center justify-between p-4 border-b border-neutral-800">
           <h2 className="text-lg font-semibold text-neutral-100">
             {task ? 'Edit Task' : 'New Task'}
@@ -112,27 +122,38 @@ export const TaskModal: React.FC<TaskModalProps> = ({
             </div>
           </div>
           
-          <div>
-            <label htmlFor="task-due-date" className="block text-xs font-medium text-neutral-500 uppercase mb-1">Due date</label>
-            <div className="flex gap-2">
-              <input
-                id="task-due-date"
-                type="date"
-                value={dueDate}
-                onChange={(e) => setDueDate(e.target.value)}
-                className="flex-1 min-w-0 bg-neutral-800 border border-neutral-700 rounded-lg px-3 py-2 text-neutral-200 focus:outline-none focus:border-blue-500 transition-colors"
-              />
-              {dueDate && (
-                <button
-                  type="button"
-                  onClick={() => setDueDate('')}
-                  className="px-3 py-2 text-sm font-medium text-neutral-400 hover:text-neutral-200 bg-neutral-800 border border-neutral-700 rounded-lg transition-colors"
-                >
-                  Clear
-                </button>
+          <div className="grid grid-cols-2 gap-4">
+            <DateField id="task-start-date" label="Start date" value={startDate} onChange={setStartDate} />
+            <DateField id="task-due-date" label="Due date" value={dueDate} onChange={setDueDate} />
+          </div>
+          {startDate && dueDate && startDate > dueDate && (
+            <p className="text-xs text-amber-500">The start date is after the due date.</p>
+          )}
+
+          {planning && (planning.goals.length > 0 || sprint) && (
+            <div className="space-y-3">
+              {planning.goals.length > 0 && (
+                <div>
+                  <label htmlFor="task-goal" className="block text-xs font-medium text-neutral-500 uppercase mb-1">Goal</label>
+                  <select
+                    id="task-goal"
+                    value={goalId}
+                    onChange={(e) => setGoalId(e.target.value)}
+                    className="w-full bg-neutral-800 border border-neutral-700 rounded-lg px-3 py-2 text-neutral-200 focus:outline-none focus:border-blue-500 transition-colors"
+                  >
+                    <option value="">None</option>
+                    <GoalOptions goals={planning.goals.filter(g => g.kind === 'goal')} selected={goalId} />
+                  </select>
+                </div>
+              )}
+              {sprint && (
+                <label className="flex items-center gap-2 text-sm text-neutral-300">
+                  <input type="checkbox" checked={inSprint} onChange={(e) => setInSprint(e.target.checked)} className="h-4 w-4 accent-blue-600" />
+                  In this sprint
+                </label>
               )}
             </div>
-          </div>
+          )}
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-neutral-800">
             {task ? (
@@ -187,3 +208,23 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     </div>
   );
 };
+
+const DateField: React.FC<{ id: string; label: string; value: string; onChange: (value: string) => void }> = ({ id, label, value, onChange }) => (
+  <div className="min-w-0">
+    <div className="flex items-baseline justify-between mb-1">
+      <label htmlFor={id} className="text-xs font-medium text-neutral-500 uppercase">{label}</label>
+      {value && (
+        <button type="button" onClick={() => onChange('')} aria-label={`Clear ${label.toLowerCase()}`} className="text-xs text-neutral-400 hover:text-neutral-200">
+          Clear
+        </button>
+      )}
+    </div>
+    <input
+      id={id}
+      type="date"
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      className="w-full min-w-0 bg-neutral-800 border border-neutral-700 rounded-lg px-3 py-2 text-neutral-200 focus:outline-none focus:border-blue-500 transition-colors"
+    />
+  </div>
+);
