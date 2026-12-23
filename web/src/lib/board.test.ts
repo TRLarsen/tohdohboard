@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Task } from '@/types';
-import { formatDueDate, localToday, withDueDate } from './board.ts';
+import { formatDueDate, localToday, withFields } from './board.ts';
 
 const inZone = (zone: string, run: () => void) => {
   const before = process.env.TZ;
@@ -26,11 +26,10 @@ test('today is the local date, not the UTC date', t => {
   inZone('Pacific/Kiritimati', () => assert.equal(localToday(), '2026-03-04'));
 });
 
-test('clearing a due date removes the field', () => {
-  const task: Task = {
-    id: 'a', title: '', description: '', status: 'todo', contextId: 'work', dueDate: '2026-03-04', createdAt: '', updatedAt: '',
-  };
-  assert.equal(withDueDate(task, '2026-05-06').dueDate, '2026-05-06');
-  assert(!('dueDate' in withDueDate(task, undefined)));
+test('clearing an optional field removes it, and unknown fields stay', () => {
+  const fields = { title: 'b', description: '', status: 'todo', contextId: 'work' };
+  const task: Task & { future: number } = { id: 'a', ...fields, dueDate: '2026-03-04', goalId: 'g', createdAt: '', updatedAt: '', future: 1 };
+  const updated = withFields(task, { ...fields, startDate: '2026-03-01', dueDate: undefined, goalId: '' });
+  assert.deepEqual(updated, { id: 'a', ...fields, startDate: '2026-03-01', createdAt: '', updatedAt: '', future: 1 });
   assert.equal(task.dueDate, '2026-03-04');
 });
