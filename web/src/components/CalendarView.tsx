@@ -2,10 +2,10 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Plus, SlidersHorizontal } from 'lucide-react';
-import type { BlockTime, Task, TimeBlock } from '@/types';
+import type { BlockTime, Task, TimeBlock, WorkSession } from '@/types';
 import { doneColumnId } from '@/lib/board';
 import { entryKey, plannedHours } from '@/lib/calendar';
-import { daysOf, draggedTime, isDetailed, rowsFor, scaleFor, snapFor, step, viewNames, type View } from '@/lib/timeline';
+import { daysOf, draggedTime, drawnSpan, isDetailed, rowsFor, scaleFor, snapFor, step, viewNames, type View } from '@/lib/timeline';
 import { useCalendar } from '@/store/useCalendar';
 import { usePlanning } from '@/store/usePlanning';
 import { useStore } from '@/store/useStore';
@@ -15,6 +15,7 @@ import { Modal, primaryButtonClass, secondaryButtonClass } from './Modal';
 import { PlanningSettingsModal } from './PlanningSettingsModal';
 import { TimingDiagram } from './TimingDiagram';
 import { useTimeDrag } from './useTimeDrag';
+import { WorkModal } from './WorkModal';
 
 interface CalendarViewProps {
   /** The tasks to plan, finished ones included. */
@@ -48,10 +49,16 @@ function periodName(view: View, days: Date[]): string {
 }
 
 type OpenDialog =
-  | { name: 'new'; time?: BlockTime; taskId?: string }
+  | { name: 'new' | 'newWork'; time?: BlockTime; taskId?: string }
   | { name: 'block'; key: string }
   | { name: 'moved'; block: TimeBlock; time: BlockTime }
+  | { name: 'work'; session: WorkSession; title: string }
   | { name: 'settings' };
+
+function suggestedWork(time: BlockTime) {
+  const [start, end] = drawnSpan(time);
+  return { start, end };
+}
 
 /** The calendar: a timing diagram with a line for each task, next to the tasks to plan. */
 export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask }) => {
@@ -68,9 +75,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask })
   const axisRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 30_000);
+    const timer = setInterval(() => {
+      setNow(new Date());
+      // What counts of work that goes on changes with time.
+      if (document.visibilityState === 'visible' && useCalendar.getState().sessions.some(s => !s.end)) load();
+    }, 30_000);
     return () => clearInterval(timer);
-  }, []);
+  }, [load]);
 
   const sprint = planning?.sprint ?? undefined;
   const days = daysOf(view, anchor, firstWeekday(), sprint);
@@ -130,7 +141,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask })
     if (drag.kind === 'new') {
       add({ taskId: drag.taskId, time });
     } else if (drag.kind === 'select') {
-      setDialog({ name: 'new', time, taskId: drag.taskId });
+      setDialog({ name: drag.worked ? 'newWork' : 'new', time, taskId: drag.taskId });
     } else if (JSON.stringify(time) !== JSON.stringify(drag.block.time)) {
       if (drag.block.repeat) setDialog({ name: 'moved', block: drag.block, time });
       else change(drag.block, { time });
@@ -210,9 +221,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask })
             preview={preview}
             onDrag={startDrag}
             onOpenBlock={block => setDialog({ name: 'block', key: entryKey(block) })}
+            onOpenWork={(session, title) => setDialog({ name: 'work', session, title })}
             onOpenTask={onOpenTask}
-            onClickTime={(x, taskId) => setDialog({
-              name: 'new', taskId, time: draggedTime(scale, { kind: 'new' }, x, x, snapFor(scale, axisRef.current?.offsetWidth ?? 0)),
+            onClickTime={(x, taskId, worked) => setDialog({
+              name: worked ? 'newWork' : 'new', taskId, time: draggedTime(scale, { kind: 'new' }, x, x, snapFor(scale, axisRef.current?.offsetWidth ?? 0)),
             })}
           />
         </div>
@@ -225,7 +237,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask })
       </div>
 
       {dialog?.name === 'new' && (
-        <BlockModal suggested={dialog.time} taskId={dialog.taskId} tasks={unfinished} onOpenTask={onOpenTask} onClose={close} />
+        <BlockModal suggested={dialog.time} taskId={dialog.taskId} tasks={unfinished} onAddWork={taskId => setDialog({ name: 'newWork', taskId })} onOpenTask={onOpenTask} onClose={close} />
       )}
       {selected && (
         <BlockModal key={entryKey(selected)} block={selected} task={allTasks.find(t => t.id === selected.taskId)} tasks={unfinished} onOpenTask={onOpenTask} onClose={close} />
@@ -239,6 +251,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask })
           </div>
         </Modal>
       )}
+      {dialog?.name === 'newWork' && (
+        <WorkModal suggested={dialog.time && suggestedWork(dialog.time)} taskId={dialog.taskId} tasks={tasks} now={now} onClose={close} />
+      )}
+      {dialog?.name === 'work' && <WorkModal session={dialog.session} title={dialog.title} tasks={tasks} now={now} onClose={close} />}
       {dialog?.name === 'settings' && planning && <PlanningSettingsModal settings={planning.settings} onClose={close} />}
     </section>
   );

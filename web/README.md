@@ -46,6 +46,7 @@ A sprint is a fixed period, two weeks by default, with the tasks you choose for 
 
 - The line of a task runs from its start date to its deadline, with a mark at each. A side without a date has no mark. After the deadline the line is dashed and red.
 - Dashed boxes are planned time, and filled ones are worked time: the time the task was in the Doing column. Another column can be chosen in the settings, and work after the deadline is red.
+- When you work on several tasks at once, the time is split evenly between them. With up to three days, the box is then lower: at half the height, half of the time counts. A short task within a long one pauses the long one instead: one that takes up to 30 minutes, or less than a quarter of the time.
 - With up to three days, planned time is above the line and worked time below it. The longer views group tasks by swimlane and goal, and show one swimlane in full. Click another to unfold that one.
 - The hours from 8 AM to 8 PM are shown, and more if something is planned or done outside them. **All 24 hours** shows the rest.
 
@@ -58,6 +59,11 @@ To plan time:
 - Drag an entry to move it, drag its right edge to change its length, and click it for the rest. Where hours are too narrow, as in the month, dragging changes only the day.
 - An entry can repeat every week on the days you choose, until a last day if you set one. When you change or remove a repeating entry, choose whether that is for this one only or also for the later ones.
 - Views of up to a week show the hours planned for tasks each day. Above six hours the app suggests leaving some room.
+
+To correct worked time, use a view of up to three days:
+
+- Click a filled box to change its start or end, or to remove it. For a card that was left in Doing overnight, set the end to when you stopped.
+- Click or drag over a free place below a task's line to add time that wasn't recorded. **Plan time** has a button for this too.
 
 On a phone, tap a task in the list to plan it; dragging scrolls the list. The calendar uses the time zone of your device.
 

@@ -9,8 +9,8 @@ export type Drag =
   /** A task from the list. */
   | { kind: 'new'; taskId: string }
   | { kind: 'move' | 'resize'; block: TimeBlock }
-  /** Free time, on the line of a task or on none. */
-  | { kind: 'select'; taskId?: string };
+  /** Free time, on the line of a task or on none. `worked` if it is where worked time is shown. */
+  | { kind: 'select'; taskId?: string; worked?: boolean };
 
 interface Pointer {
   drag: Drag;

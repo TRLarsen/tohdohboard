@@ -17,6 +17,8 @@ interface BlockModalProps {
   tasks: Task[];
   /** The task of `block`, unless it is gone. */
   task?: Task;
+  /** Switches to adding worked time. Only for a new block. */
+  onAddWork?: (taskId: string) => void;
   onOpenTask: (task: Task) => void;
   onClose: () => void;
 }
@@ -30,7 +32,7 @@ function soon(): { start: Date; end: Date } {
   return { start, end: new Date(start.getTime() + HOUR) };
 }
 
-export const BlockModal: React.FC<BlockModalProps> = ({ block, suggested, taskId = '', tasks, task, onOpenTask, onClose }) => {
+export const BlockModal: React.FC<BlockModalProps> = ({ block, suggested, taskId = '', tasks, task, onAddWork, onOpenTask, onClose }) => {
   const { add, change, remove } = useCalendar();
   const [initial] = useState(() => {
     const time = block?.time ?? suggested;
@@ -168,6 +170,11 @@ export const BlockModal: React.FC<BlockModalProps> = ({ block, suggested, taskId
           {block && (
             <button type="button" onClick={() => { remove(block, scope); onClose(); }} className={secondaryButtonClass}>
               Remove from calendar
+            </button>
+          )}
+          {!block && onAddWork && (
+            <button type="button" onClick={() => onAddWork(chosenTask)} className={secondaryButtonClass}>
+              Add worked time instead
             </button>
           )}
           {task && (

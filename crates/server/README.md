@@ -28,7 +28,7 @@ than fall back to the defaults. Every key is documented in
 TOHDOH_CONFIG=./config.toml cargo run -p tohdohboard-server
 ```
 
-If `data.json`, `archive.json`, `planning.json` or `blocks.json` exists but is not valid JSON, the server
+If `data.json`, `archive.json`, `planning.json`, `blocks.json` or `worked.json` exists but is not valid JSON, the server
 answers `500` instead of serving an empty board, so no client overwrites the
 damaged file. Repair or move it aside to recover. Files are written atomically (temporary file + rename).
 
@@ -113,10 +113,26 @@ can be shown to the user. The types are documented in
 [`crates/types/src/planning.rs`](../types/src/planning.rs).
 
 The server also records when each task enters and leaves a column, one JSON
-object per line in `moves.jsonl`. `GET /api/worked?start=&end=` works out from it
-when tasks were in the column `workColumn`: `{ "sessions": [{ "taskId", "start",
-"end" }] }`, without an `end` while a task is still there. Deleting the file
-loses the worked time, and nothing else.
+object per line in `moves.jsonl`. Deleting the file loses the worked time, and
+nothing else.
+
+## Worked time
+
+A task is worked on while it is in the column `workColumn`. Corrections made by
+hand are stored in `worked.json`, apart from the history.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/worked?start=&end=` | `{ "sessions": [{ "id", "taskId", "start", "end", "edited", "parts" }] }`, without an `end` while a task is still in the column |
+| `POST /api/worked` | Adds worked time: `taskId`, `start` and `end` |
+| `PATCH /api/worked/{id}` | Corrects `start` or `end` |
+| `DELETE /api/worked/{id}` | Removes it |
+
+Each hour counts only once, so when sessions overlap, `parts` says what counts of
+each: `[{ "start", "end", "splitBetween" }]`. A task pauses, which leaves a gap,
+for a short one that starts and ends within it: one that takes up to 30 minutes,
+or less than a quarter of the time. Any other time is split evenly between the
+tasks, so with a `splitBetween` of 2, half of it counts.
 
 ## Time blocks
 

@@ -232,23 +232,39 @@ export function rowsFor(
   return [...rows.sort(byTime), ...gone.values()];
 }
 
-/** Parts of a worked session, split at the deadline. One that goes on ends now. */
-export function workedParts(session: WorkSession, deadline: Date | undefined, now: Date): { start: Date; end: Date; late: boolean }[] {
-  const start = new Date(session.start);
-  const end = session.end ? new Date(session.end) : now;
-  if (!deadline || end <= deadline) return [{ start, end, late: false }];
-  if (start >= deadline) return [{ start, end, late: true }];
-  return [{ start, end: deadline, late: false }, { start: deadline, end, late: true }];
+const lengthOf = (start: Date, end: Date) => Math.max(0, end.getTime() - start.getTime()) / MINUTE;
+
+/** The parts of a worked session that count, split at the deadline. `share` is how much of the time counts. */
+export function workedParts(session: WorkSession, deadline?: Date): { start: Date; end: Date; late: boolean; share: number }[] {
+  return session.parts.flatMap(part => {
+    const [start, end, share] = [new Date(part.start), new Date(part.end), 1 / part.splitBetween];
+    if (!deadline || end <= deadline) return [{ start, end, late: false, share }];
+    if (start >= deadline) return [{ start, end, late: true, share }];
+    return [{ start, end: deadline, late: false, share }, { start: deadline, end, late: true, share }];
+  });
 }
 
+/** How many minutes of a worked session count, between two times if they are given. */
+export function countedMinutes(session: WorkSession, from?: Date, to?: Date): number {
+  const counted = workedParts(session).reduce((sum, { start, end, share }) =>
+    sum + share * lengthOf(from && from > start ? from : start, to && to < end ? to : end), 0);
+  return Math.round(counted);
+}
+
+/** Whether less than the whole session counts, because of other tasks. */
+export const isSplit = ({ parts }: WorkSession) => parts.length !== 1 || parts[0].splitBetween > 1;
+
 /** How many minutes longer a task was worked on than planned in the period, or 0. */
-export function minutesOver(row: Row, scale: Scale, now: Date): number {
-  const length = (start: Date, end: Date) => Math.max(0,
-    Math.min(end.getTime(), scale.end.getTime()) - Math.max(start.getTime(), scale.days[0].getTime())) / MINUTE;
+export function minutesOver(row: Row, scale: Scale): number {
+  const [from, to] = [scale.days[0], scale.end];
   let planned = 0;
-  for (const { time } of row.blocks) if (time.kind === 'fixed') planned += length(new Date(time.start), new Date(time.end));
+  for (const { time } of row.blocks) {
+    if (time.kind !== 'fixed') continue;
+    const [start, end] = [new Date(time.start), new Date(time.end)];
+    planned += lengthOf(start < from ? from : start, end > to ? to : end);
+  }
   if (planned === 0) return 0;
-  const worked = row.sessions.reduce((sum, s) => sum + length(new Date(s.start), s.end ? new Date(s.end) : now), 0);
+  const worked = row.sessions.reduce((sum, s) => sum + countedMinutes(s, from, to), 0);
   return Math.max(0, Math.round(worked - planned));
 }
 

@@ -3,14 +3,17 @@ import { test } from 'node:test';
 import type { Task, TimeBlock, WorkSession } from '@/types';
 import { dateText, localDate, looseTime, timeOnDay, toRfc3339 } from './calendar.ts';
 import {
-  daysOf, draggedTime, dueText, durationText, levels, minutesOver, position, rowsFor, scaleFor, selectedTime, snapFor, step, workedParts, type Row,
+  countedMinutes, daysOf, draggedTime, dueText, durationText, isSplit, levels, minutesOver, position, rowsFor, scaleFor, selectedTime, snapFor, step, workedParts, type Row,
 } from './timeline.ts';
 
 process.env.TZ = 'America/Denver';
 
 const block = (time: TimeBlock['time'], taskId?: string): TimeBlock => ({ id: 'b', title: 'x', time, createdAt: '', updatedAt: '', ...(taskId && { taskId }) });
-const session = (day: string, start: string, end?: string): WorkSession => ({
-  taskId: 'a', start: localDate(day, start).toISOString(), ...(end && { end: localDate(day, end).toISOString() }),
+const utc = (day: string, time: string) => localDate(day, time).toISOString();
+/** Worked time of which all counts, unless `parts` says otherwise: start, end and between how many tasks it is split. */
+const session = (day: string, start: string, end: string, parts: [string, string, number][] = [[start, end, 1]]): WorkSession => ({
+  id: start, taskId: 'a', start: utc(day, start), end: utc(day, end), edited: false,
+  parts: parts.map(([from, to, splitBetween]) => ({ start: utc(day, from), end: utc(day, to), splitBetween })),
 });
 const task = (id: string, fields: Partial<Task> = {}): Task => ({ id, title: id, description: '', status: 'todo', contextId: 'w', createdAt: '', updatedAt: '', ...fields });
 const names = (days: Date[]) => [dateText(days[0]), dateText(days[days.length - 1]), days.length];
@@ -93,19 +96,26 @@ test('a detailed view shows what is planned, worked on or due; others also what 
 
 test('work is late after the end of the day it was due', () => {
   const deadline = localDate('2026-01-06');
-  const now = localDate('2026-01-06', '09:00');
-  const texts = (s: WorkSession) => workedParts(s, deadline, now).map(p => [toRfc3339(p.start).slice(8, 16), toRfc3339(p.end).slice(8, 16), p.late]);
+  const texts = (s: WorkSession) => workedParts(s, deadline).map(p => [toRfc3339(p.start).slice(8, 16), toRfc3339(p.end).slice(8, 16), p.late]);
   assert.deepEqual(texts(session('2026-01-05', '20:00', '23:00')), [['05T20:00', '05T23:00', false]]);
-  assert.deepEqual(texts(session('2026-01-05', '20:00')), [['05T20:00', '06T00:00', false], ['06T00:00', '06T09:00', true]]);
-  assert.deepEqual(texts(session('2026-01-06', '08:00')), [['06T08:00', '06T09:00', true]]);
+  assert.deepEqual(texts(session('2026-01-05', '20:00', '33:00')), [['05T20:00', '06T00:00', false], ['06T00:00', '06T09:00', true]]);
+  assert.deepEqual(texts(session('2026-01-06', '08:00', '09:00')), [['06T08:00', '06T09:00', true]]);
+});
+
+test('only its share of split time counts', () => {
+  const split = session('2026-01-05', '09:00', '13:00', [['09:00', '10:00', 1], ['10:30', '13:00', 2]]);
+  assert.equal(countedMinutes(split), 135);
+  assert.equal(countedMinutes(split, localDate('2026-01-05', '09:30'), localDate('2026-01-05', '11:30')), 60);
+  assert.deepEqual([isSplit(split), isSplit(session('2026-01-05', '09:00', '10:00'))], [true, false]);
+  const row = { id: 'a', title: 'a', blocks: [block(timeOnDay('2026-01-05', '09:00', '11:00'), 'a')], sessions: [split] };
+  assert.equal(minutesOver(row, oneDay), 15);
 });
 
 test('extra time counts only against a plan', () => {
   const row = (blocks: TimeBlock[]): Row => ({ id: 'a', title: 'a', blocks, sessions: [session('2026-01-05', '11:00', '13:30')] });
-  const now = localDate('2026-01-05', '15:00');
-  assert.equal(minutesOver(row([block(timeOnDay('2026-01-05', '11:00', '13:00'), 'a')]), oneDay, now), 30);
-  assert.equal(minutesOver(row([block(timeOnDay('2026-01-05', '08:00', '12:00'), 'a')]), oneDay, now), 0);
-  assert.equal(minutesOver(row([]), oneDay, now), 0);
+  assert.equal(minutesOver(row([block(timeOnDay('2026-01-05', '11:00', '13:00'), 'a')]), oneDay), 30);
+  assert.equal(minutesOver(row([block(timeOnDay('2026-01-05', '08:00', '12:00'), 'a')]), oneDay), 0);
+  assert.equal(minutesOver(row([]), oneDay), 0);
   assert.equal(durationText(30), '30 min');
   assert.equal(durationText(120), '2 h');
   assert.equal(durationText(75), '1 h 15 min');

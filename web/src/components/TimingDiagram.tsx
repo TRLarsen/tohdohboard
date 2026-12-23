@@ -5,7 +5,7 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { BlockTime, Context, GoalStatus, Task, TimeBlock, WorkSession } from '@/types';
 import { localToday } from '@/lib/board';
 import { dateText, dayPartNames, entryKey, hoursText, localDate, plannedHours } from '@/lib/calendar';
-import { deadlineOf, drawnSpan, dueText, durationText, levels, minutesOver, position, snapFor, workedParts, type Row, type Scale } from '@/lib/timeline';
+import { deadlineOf, countedMinutes, drawnSpan, dueText, durationText, isSplit, levels, minutesOver, position, snapFor, workedParts, type Row, type Scale } from '@/lib/timeline';
 import type { Drag } from './useTimeDrag';
 
 interface TimingDiagramProps {
@@ -29,9 +29,10 @@ interface TimingDiagramProps {
   preview: { drag: Drag; time: BlockTime } | null;
   onDrag: (event: React.PointerEvent, drag: Drag) => void;
   onOpenBlock: (block: TimeBlock) => void;
+  onOpenWork: (session: WorkSession, title: string) => void;
   onOpenTask: (task: Task) => void;
-  /** Free time was clicked at a position, on the line of a task or on none. */
-  onClickTime: (x: number, taskId?: string) => void;
+  /** Free time was clicked at a position, on the line of a task or on none. `worked` as in `Drag`. */
+  onClickTime: (x: number, taskId?: string, worked?: boolean) => void;
 }
 
 const isSaved = (block: TimeBlock) => !block.id.startsWith('unsaved-');
@@ -206,7 +207,7 @@ export const TimingDiagram: React.FC<TimingDiagramProps> = props => {
                   <span className="absolute inset-x-0 top-1/2 border-t border-neutral-700" />
                   {rows.flatMap(r => [
                     ...r.blocks.map(b => <Span key={entryKey(b)} scale={scale} from={drawnSpan(b.time)[0]} to={drawnSpan(b.time)[1]} className="top-1/2 -translate-y-1/2 h-2.5 min-w-1 bg-blue-400/35 pointer-events-none" />),
-                    ...r.sessions.map(s => <Span key={`${s.taskId} ${s.start}`} scale={scale} from={new Date(s.start)} to={s.end ? new Date(s.end) : now} className="top-1/2 -translate-y-1/2 h-2.5 min-w-1 bg-blue-600 pointer-events-none" />),
+                    ...r.sessions.flatMap(s => workedParts(s).map(({ start, end }) => <Span key={`${s.id} ${start.getTime()}`} scale={scale} from={start} to={end} className="top-1/2 -translate-y-1/2 h-2.5 min-w-1 bg-blue-600 pointer-events-none" />)),
                   ])}
                 </Track>
               </div>
@@ -252,27 +253,37 @@ const dayWords = (time: BlockTime) =>
 /** The part of a line where time can be clicked or, with a mouse, selected. */
 const Track: React.FC<{
   taskId?: string;
+  /** The task whose worked time is shown in the lower half, if it is. */
+  workedTaskId?: string;
   height: number;
   onDrag: TimingDiagramProps['onDrag'];
   onClickTime: TimingDiagramProps['onClickTime'];
   children?: React.ReactNode;
-}> = ({ taskId, height, onDrag, onClickTime, children }) => (
-  <div
-    className="relative cursor-cell"
-    style={{ height }}
-    onPointerDown={e => { if (e.pointerType !== 'touch') onDrag(e, { kind: 'select', taskId }); }}
-    onClick={e => {
-      const line = e.currentTarget.getBoundingClientRect();
-      onClickTime((e.clientX - line.left) / line.width, taskId);
-    }}
-  >
-    {children}
-  </div>
-);
+}> = ({ taskId, workedTaskId, height, onDrag, onClickTime, children }) => {
+  const target = (e: React.MouseEvent) => {
+    const { top } = e.currentTarget.getBoundingClientRect();
+    const worked = !!workedTaskId && e.clientY > top + height / 2;
+    return { taskId: worked ? workedTaskId : taskId, worked };
+  };
+  return (
+    <div
+      className="relative cursor-cell"
+      style={{ height }}
+      onPointerDown={e => { if (e.pointerType !== 'touch') onDrag(e, { kind: 'select', ...target(e) }); }}
+      onClick={e => {
+        const line = e.currentTarget.getBoundingClientRect();
+        const { taskId, worked } = target(e);
+        onClickTime((e.clientX - line.left) / line.width, taskId, worked);
+      }}
+    >
+      {children}
+    </div>
+  );
+};
 
 /** One task: its name, the line from its start to its deadline, and its planned and worked time. */
 const TaskLine: React.FC<TimingDiagramProps & { row: Row; height: number; width: number; indented: boolean }> = ({
-  row, height, width, indented, scale, detailed, contexts, goals, doneColumn, now, preview, onDrag, onOpenBlock, onOpenTask, onClickTime,
+  row, height, width, indented, scale, detailed, contexts, goals, doneColumn, now, preview, onDrag, onOpenBlock, onOpenWork, onOpenTask, onClickTime,
 }) => {
   const { task } = row;
   const isDone = !!task && task.status === doneColumn;
@@ -281,11 +292,11 @@ const TaskLine: React.FC<TimingDiagramProps & { row: Row; height: number; width:
   const goal = goals.find(g => g.id === task?.goalId)?.title ?? contexts.find(c => c.id === task?.contextId)?.name;
   const due = isDone ? 'done' : task?.dueDate && dueText(task.dueDate, localToday());
 
-  const worked = row.sessions.flatMap(session => workedParts(session, deadline, now).map(part => ({ ...part, session })));
+  const worked = row.sessions.flatMap(session => workedParts(session, deadline).map(part => ({ ...part, session })));
   // How long after the deadline it went on: until now, or until the last work on a finished task.
   const lateUntil = !deadline || now <= deadline ? undefined
     : isDone ? worked.filter(w => w.late).map(w => w.end).at(-1) : now;
-  const over = detailed ? minutesOver(row, scale, now) : 0;
+  const over = detailed ? minutesOver(row, scale) : 0;
   const lastWorked = worked.at(-1);
 
   const middle = height / 2;
@@ -310,7 +321,7 @@ const TaskLine: React.FC<TimingDiagramProps & { row: Row; height: number; width:
           </span>
         )}
       </button>
-      <Track taskId={isDone || !task ? undefined : row.id} height={height} onDrag={onDrag} onClickTime={onClickTime}>
+      <Track taskId={isDone || !task ? undefined : row.id} workedTaskId={detailed ? task?.id : undefined} height={height} onDrag={onDrag} onClickTime={onClickTime}>
         {/* From the start to the deadline. Without an end on a side, the line goes on. */}
         {(start || deadline || detailed) && (
           <Span scale={scale} from={start ?? scale.days[0]} to={deadline ?? scale.end} className={`border-t-2 ${start || deadline ? 'border-neutral-200' : 'border-neutral-700'}`} style={{ top: middle - 1 }} />
@@ -346,17 +357,34 @@ const TaskLine: React.FC<TimingDiagramProps & { row: Row; height: number; width:
           );
         })}
 
-        {worked.map(({ session, start: from, end: to, late }) => (
-          <Span
-            key={`${session.start} ${late}`}
-            scale={scale} from={from} to={to}
-            className={`min-w-1 rounded ${late ? 'bg-red-600' : 'bg-blue-600'} ${detailed ? '' : 'pointer-events-none'}`}
-            style={{ top: workedTop, height: boxHeight }}
-          >
-            <span className="sr-only">Worked {workedWords(session, now)}{late && ', after the deadline'}</span>
-            {detailed && <span title={`Worked ${workedWords(session, now)}`} className="absolute inset-0" />}
-          </Span>
+        {/* With hours, a box is as high as the share of its time that counts, and a pause is a thin line. */}
+        {detailed && row.sessions.map(session => (
+          <Span key={session.id} scale={scale} from={new Date(session.start)} to={session.end ? new Date(session.end) : now} className="border-t-2 border-blue-600/60 pointer-events-none" style={{ top: workedTop }} />
         ))}
+        {worked.map(({ session, start: from, end: to, late, share }) => (
+          <Span
+            key={`${session.id} ${from.getTime()}`}
+            scale={scale} from={from} to={to}
+            className={`min-w-1 pointer-events-none ${!detailed ? '' : share === 1 ? 'rounded' : 'rounded-b'} ${late ? 'bg-red-600' : 'bg-blue-600'}`}
+            style={{ top: workedTop, height: detailed ? Math.max(5, boxHeight * share) : boxHeight }}
+          />
+        ))}
+        {row.sessions.map(session => {
+          const words = `worked ${workedWords(session, now)}`;
+          return (
+            <Span key={session.id} scale={scale} from={new Date(session.start)} to={session.end ? new Date(session.end) : now} className={`min-w-2 ${detailed ? '' : 'pointer-events-none'}`} style={{ top: workedTop, height: boxHeight }}>
+              {detailed ? (
+                <button
+                  onPointerDown={e => e.stopPropagation()}
+                  onClick={e => { e.stopPropagation(); onOpenWork(session, row.title); }}
+                  aria-label={`${row.title}, ${words}`}
+                  title={`${row.title}, ${words}`}
+                  className="block w-full h-full rounded cursor-pointer hover:bg-white/15"
+                />
+              ) : <span className="sr-only">{words}</span>}
+            </Span>
+          );
+        })}
         {over > 0 && lastWorked && position(scale, lastWorked.end) < 0.9 && (
           <span className="absolute flex items-center pl-3 text-sm text-neutral-300 whitespace-nowrap" style={{ left: percent(position(scale, lastWorked.end)), top: workedTop, height: boxHeight }}>
             +{durationText(over)}
@@ -374,6 +402,7 @@ const deadlineX = (scale: Scale, deadline: Date) =>
 function workedWords(session: WorkSession, now: Date): string {
   const start = new Date(session.start);
   const end = session.end ? new Date(session.end) : now;
+  const split = isSplit(session) ? `, ${durationText(countedMinutes(session))} counted` : '';
   const day = dateText(start) === dateText(end) ? '' : `${end.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}, `;
-  return `${start.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}, ${clock(start)} – ${session.end ? day + clock(end) : 'now'}`;
+  return `${start.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}, ${clock(start)} – ${session.end ? day + clock(end) : 'now'}${split}`;
 }
