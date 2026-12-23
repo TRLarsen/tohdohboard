@@ -62,6 +62,7 @@ export const BlockModal: React.FC<BlockModalProps> = ({ block, suggested, taskId
 
   const days = chosenDays ?? (date ? [weekdayOf(date)] : []);
   const canSetRepeat = !block?.repeat || scope === 'later';
+  const taskToOpen = block ? task : tasks.find(t => t.id === chosenTask);
   const isForTask = !!(block ? block.taskId : chosenTask);
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -177,9 +178,9 @@ export const BlockModal: React.FC<BlockModalProps> = ({ block, suggested, taskId
               Add worked time instead
             </button>
           )}
-          {task && (
-            <button type="button" onClick={() => { onClose(); onOpenTask(task); }} className={secondaryButtonClass}>
-              Open task
+          {taskToOpen && (
+            <button type="button" onClick={() => { onClose(); onOpenTask(taskToOpen); }} className={secondaryButtonClass}>
+              Edit task and dates
             </button>
           )}
           <button type="submit" disabled={(kind === 'fixed' && start === end) || (canSetRepeat && repeats && days.length === 0)} className={`${primaryButtonClass} ml-auto`}>

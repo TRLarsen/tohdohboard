@@ -4,8 +4,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Plus, SlidersHorizontal } from 'lucide-react';
 import type { BlockTime, Task, TimeBlock, WorkSession } from '@/types';
 import { doneColumnId } from '@/lib/board';
-import { entryKey, plannedHours } from '@/lib/calendar';
-import { daysOf, draggedTime, drawnSpan, isDetailed, rowsFor, scaleFor, snapFor, step, viewNames, type View } from '@/lib/timeline';
+import { dayOf, entryKey, plannedHours } from '@/lib/calendar';
+import { currentTask, daysOf, draggedTime, drawnSpan, isDetailed, rowsFor, scaleFor, snapFor, step, viewNames, type View } from '@/lib/timeline';
 import { useCalendar } from '@/store/useCalendar';
 import { usePlanning } from '@/store/usePlanning';
 import { useStore } from '@/store/useStore';
@@ -62,15 +62,15 @@ function suggestedWork(time: BlockTime) {
 
 /** The calendar: a timing diagram with a line for each task, next to the tasks to plan. */
 export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask }) => {
-  const { tasks: allTasks, contexts, columns, serverChanges } = useStore();
+  const { tasks: allTasks, contexts, columns, serverChanges, updateTask } = useStore();
   const { planning } = usePlanning();
   const { blocks, sessions, loadFailed, show, load, add, change } = useCalendar();
   const [view, setView] = useState(readView);
   const [now, setNow] = useState(() => new Date());
   const [anchor, setAnchor] = useState(now);
   const [allHours, setAllHours] = useState(false);
-  // Undefined until the user chooses.
-  const [chosenFocus, setChosenFocus] = useState<string | null | undefined>(undefined);
+  // Null until the user chooses. Then only the swimlane being worked on is unfolded.
+  const [chosenLanes, setChosenLanes] = useState<Set<string> | null>(null);
   const [dialog, setDialog] = useState<OpenDialog | null>(null);
   const axisRef = useRef<HTMLDivElement>(null);
 
@@ -126,10 +126,18 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask })
   });
   const others = blocks.filter(b => !b.taskId);
 
-  // Until the user chooses, the lane with the most tasks is unfolded.
+  const current = currentTask(allTasks, sessions, planning?.settings.workColumn);
   const count = (id: string) => rows.filter(r => r.task?.contextId === id).length;
-  const busiest = contexts.reduce<string | null>((best, c) => (count(c.id) > (best ? count(best) : 0) ? c.id : best), null);
-  const focus = chosenFocus === undefined || (chosenFocus && count(chosenFocus) === 0) ? busiest : chosenFocus;
+  const shownLanes = contexts.map(c => c.id).filter(id => count(id) > 0);
+  // Without a task that is being worked on, the lane with the most tasks.
+  const defaultLane = shownLanes.find(id => id === current?.contextId)
+    ?? shownLanes.reduce<string | undefined>((best, id) => (best && count(best) >= count(id) ? best : id), undefined);
+  const openLanes = chosenLanes ?? new Set(defaultLane ? [defaultLane] : []);
+  const toggleLane = (id: string) => {
+    const lanes = new Set(openLanes);
+    if (!lanes.delete(id)) lanes.add(id);
+    setChosenLanes(lanes);
+  };
 
   const dayHours = planning?.settings.dayHours;
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -138,7 +146,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask })
     .map(day => day.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' }));
 
   const { preview, start: startDrag } = useTimeDrag(axisRef, scale, (drag, time) => {
-    if (drag.kind === 'new') {
+    if ('task' in drag) {
+      const field = drag.kind === 'start' ? 'startDate' : 'dueDate';
+      const date = dayOf(time);
+      if (date !== drag.task[field]) updateTask({ ...drag.task, [field]: date }, drag.task);
+    } else if (drag.kind === 'new') {
       add({ taskId: drag.taskId, time });
     } else if (drag.kind === 'select') {
       setDialog({ name: drag.worked ? 'newWork' : 'new', time, taskId: drag.taskId });
@@ -204,6 +216,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask })
       <div className="grid items-start gap-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
         <div className="min-w-0 lg:order-last">
           <Legend workColumn={workColumn} />
+          {!detailed && shownLanes.length > 1 && (
+            <div className="flex gap-4 mb-3 text-sm">
+              <button onClick={() => setChosenLanes(new Set(contexts.map(c => c.id)))} disabled={shownLanes.every(id => openLanes.has(id))} className={foldClass}>Expand all</button>
+              <button onClick={() => setChosenLanes(null)} disabled={chosenLanes === null} className={foldClass}>
+                Only {contexts.find(c => c.id === defaultLane)?.name}{defaultLane === current?.contextId && ' (current task)'}
+              </button>
+            </div>
+          )}
           <TimingDiagram
             scale={scale}
             detailed={detailed}
@@ -215,8 +235,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask })
             goals={planning?.goals ?? []}
             doneColumn={doneColumn}
             now={now}
-            focus={focus}
-            onFocus={setChosenFocus}
+            openLanes={openLanes}
+            currentLane={current?.contextId}
+            onToggleLane={toggleLane}
             axisRef={axisRef}
             preview={preview}
             onDrag={startDrag}
@@ -231,6 +252,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask })
         <CalendarTasks
           tasks={unfinished}
           plannedIds={plannedIds}
+          onOpenTask={onOpenTask}
           onPlan={task => setDialog({ name: 'new', taskId: task.id })}
           onDrag={(event, task) => startDrag(event, { kind: 'new', taskId: task.id })}
         />
@@ -259,6 +281,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask })
     </section>
   );
 };
+
+const foldClass = 'text-neutral-300 hover:text-white underline underline-offset-4 decoration-neutral-600 disabled:text-neutral-600 disabled:no-underline disabled:pointer-events-none';
 
 const Legend: React.FC<{ workColumn?: string }> = ({ workColumn }) => (
   <ul className="flex flex-wrap gap-x-5 gap-y-1 mb-4 text-xs text-neutral-400">

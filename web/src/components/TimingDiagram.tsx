@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, type RefObject } from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { ChevronDown, ChevronRight, Pencil } from 'lucide-react';
 import type { BlockTime, Context, GoalStatus, Task, TimeBlock, WorkSession } from '@/types';
 import { localToday } from '@/lib/board';
 import { dateText, dayPartNames, entryKey, hoursText, localDate, plannedHours } from '@/lib/calendar';
@@ -22,9 +22,11 @@ interface TimingDiagramProps {
   goals: GoalStatus[];
   doneColumn?: string;
   now: Date;
-  /** The swimlane that is unfolded. */
-  focus: string | null;
-  onFocus: (contextId: string | null) => void;
+  /** The swimlanes that are unfolded. */
+  openLanes: Set<string>;
+  /** The swimlane of the task that is being worked on. It stands out. */
+  currentLane?: string;
+  onToggleLane: (contextId: string) => void;
   axisRef: RefObject<HTMLDivElement | null>;
   preview: { drag: Drag; time: BlockTime } | null;
   onDrag: (event: React.PointerEvent, drag: Drag) => void;
@@ -60,7 +62,7 @@ const Span: React.FC<{ scale: Scale; from: Date; to: Date; className: string; st
 };
 
 export const TimingDiagram: React.FC<TimingDiagramProps> = props => {
-  const { scale, detailed, rows, others, blocks, dayHours, contexts, goals, now, focus, onFocus, axisRef, preview, onDrag, onOpenBlock, onClickTime } = props;
+  const { scale, detailed, rows, others, blocks, dayHours, contexts, goals, now, openLanes, currentLane, onToggleLane, axisRef, preview, onDrag, onOpenBlock, onClickTime } = props;
   const [width, setWidth] = useState(0);
   useEffect(() => {
     if (!axisRef.current) return;
@@ -183,9 +185,9 @@ export const TimingDiagram: React.FC<TimingDiagramProps> = props => {
 
         {detailed ? rows.map(row => line(row)) : (
           <>
-            {lanes.map(({ lane, rows }) => (lane.id === focus ? (
-              <section key={lane.id} aria-label={lane.name} className="relative my-1 pb-2 rounded-lg bg-neutral-500/10 ring-8 ring-neutral-500/10">
-                <button onClick={() => onFocus(null)} aria-expanded="true" className="flex items-center gap-1 py-1.5 font-bold text-neutral-100">
+            {lanes.map(({ lane, rows }) => (openLanes.has(lane.id) ? (
+              <section key={lane.id} aria-label={lane.name} className={`relative my-3 pb-2 ${lane.id === currentLane ? 'rounded-lg bg-neutral-500/10 ring-8 ring-neutral-500/10' : ''}`}>
+                <button onClick={() => onToggleLane(lane.id)} aria-expanded="true" className="flex items-center gap-1 py-1.5 font-bold text-neutral-100">
                   <ChevronDown size={16} className="text-neutral-500" />
                   {lane.name}
                 </button>
@@ -199,7 +201,7 @@ export const TimingDiagram: React.FC<TimingDiagramProps> = props => {
               </section>
             ) : (
               <div key={lane.id} className={`${labelled} my-1`}>
-                <button onClick={() => onFocus(lane.id)} aria-expanded="false" className="flex items-center gap-1 min-w-0 py-2 text-left font-semibold text-neutral-400 hover:text-neutral-200">
+                <button onClick={() => onToggleLane(lane.id)} aria-expanded="false" className="flex items-center gap-1 min-w-0 py-2 text-left font-semibold text-neutral-400 hover:text-neutral-200">
                   <ChevronRight size={16} className="shrink-0 text-neutral-500" />
                   <span className="truncate">{lane.name}, {rows.length} {rows.length === 1 ? 'task' : 'tasks'}</span>
                 </button>
@@ -238,7 +240,9 @@ export const TimingDiagram: React.FC<TimingDiagramProps> = props => {
         {preview && (
           <Span scale={scale} from={drawnSpan(preview.time)[0]} to={drawnSpan(preview.time)[1]} className="inset-y-0 min-w-1 bg-blue-500/20 border-x-2 border-blue-400">
             <span className={`absolute top-1 px-2 py-1 whitespace-nowrap text-xs font-semibold text-white bg-blue-700 rounded shadow-lg ${position(scale, drawnSpan(preview.time)[0]) > 0.6 ? 'right-0' : 'left-0'}`}>
-              {dayWords(preview.time)}, {timeWords(preview.time)}
+              {'task' in preview.drag
+                ? `${preview.drag.kind === 'start' ? 'Start' : 'Deadline'}: ${dayWords(preview.time)}`
+                : `${dayWords(preview.time)}, ${timeWords(preview.time)}`}
             </span>
           </Span>
         )}
@@ -304,16 +308,25 @@ const TaskLine: React.FC<TimingDiagramProps & { row: Row; height: number; width:
   const plannedTop = detailed ? middle - boxHeight - 3 : middle - boxHeight / 2;
   const workedTop = detailed ? middle + 3 : plannedTop;
   const snap = snapFor(scale, width);
-  const cap = 'absolute border-l-2 border-neutral-200';
+  // The ends of the line. In a single day there is no other date to drag them to.
+  const canDragEnds = scale.days.length > 1;
+  const ends = task ? [
+    ...(start && start >= scale.days[0] && start < scale.end ? [{ end: 'start' as const, x: position(scale, start), date: start }] : []),
+    ...(deadline && deadline > scale.days[0] && deadline <= scale.end ? [{ end: 'due' as const, x: deadlineX(scale, deadline), date: localDate(task.dueDate!) }] : []),
+  ] : [];
 
   return (
     <div className={labelled}>
       <button
         onClick={() => task && onOpenTask(task)}
         disabled={!task}
-        className={`self-center min-w-0 max-w-full pr-3 pt-1 md:pt-0 text-left ${indented ? 'pl-4' : detailed ? '' : 'pl-2'} ${task ? 'hover:text-white' : ''}`}
+        title={task && 'Edit task and dates'}
+        className={`group self-center min-w-0 max-w-full pr-3 pt-1 md:pt-0 text-left ${indented ? 'pl-4' : detailed ? '' : 'pl-2'} ${task ? 'hover:text-white' : ''}`}
       >
-        <span title={row.title} className={`block truncate ${detailed ? 'font-semibold' : 'text-sm'} text-neutral-100 ${isDone ? 'line-through opacity-60' : ''}`}>{row.title}</span>
+        <span className="flex items-center gap-2">
+          <span title={row.title} className={`truncate ${detailed ? 'font-semibold' : 'text-sm'} text-neutral-100 ${isDone ? 'line-through opacity-60' : ''}`}>{row.title}</span>
+          {task && <Pencil size={12} aria-hidden="true" className="shrink-0 text-neutral-500 group-hover:text-neutral-200" />}
+        </span>
         {detailed && (
           <span className="flex gap-2 text-sm text-neutral-400">
             <span className="truncate">{goal}</span>
@@ -326,8 +339,6 @@ const TaskLine: React.FC<TimingDiagramProps & { row: Row; height: number; width:
         {(start || deadline || detailed) && (
           <Span scale={scale} from={start ?? scale.days[0]} to={deadline ?? scale.end} className={`border-t-2 ${start || deadline ? 'border-neutral-200' : 'border-neutral-700'}`} style={{ top: middle - 1 }} />
         )}
-        {start && start >= scale.days[0] && start < scale.end && <span className={cap} style={{ left: percent(position(scale, start)), top: middle - 14, height: 28 }} />}
-        {deadline && deadline > scale.days[0] && deadline <= scale.end && <span className={`${cap} -translate-x-full`} style={{ left: percent(deadlineX(scale, deadline)), top: middle - 14, height: 28 }} />}
         {deadline && lateUntil && <Span scale={scale} from={deadline} to={lateUntil} className="border-t-2 border-dashed border-red-500" style={{ top: middle - 1 }} />}
 
         {row.blocks.map(block => {
@@ -385,6 +396,20 @@ const TaskLine: React.FC<TimingDiagramProps & { row: Row; height: number; width:
             </Span>
           );
         })}
+        {task && ends.map(({ end, x, date }) => (
+          <button
+            key={end}
+            onPointerDown={e => { if (canDragEnds) onDrag(e, { kind: end, task }); else e.stopPropagation(); }}
+            onClick={e => { e.stopPropagation(); onOpenTask(task); }}
+            aria-label={`${row.title}, ${end === 'start' ? 'start' : 'deadline'} ${shortDate(date)}`}
+            title={`${end === 'start' ? 'Start' : 'Deadline'}: ${shortDate(date)}${canDragEnds ? '. Drag to change it.' : ''}`}
+            // Mostly beside the line, so that entries can still be reached.
+            className={`group absolute w-4 touch-none ${end === 'start' ? '-translate-x-3' : '-translate-x-1'} ${canDragEnds ? 'cursor-ew-resize' : 'cursor-pointer'}`}
+            style={{ left: percent(x), top: middle - 14, height: 28 }}
+          >
+            <span className={`absolute inset-y-0 w-0.5 bg-neutral-200 group-hover:bg-blue-400 group-hover:w-1 ${end === 'start' ? 'left-3' : 'left-0.5'}`} />
+          </button>
+        ))}
         {over > 0 && lastWorked && position(scale, lastWorked.end) < 0.9 && (
           <span className="absolute flex items-center pl-3 text-sm text-neutral-300 whitespace-nowrap" style={{ left: percent(position(scale, lastWorked.end)), top: workedTop, height: boxHeight }}>
             +{durationText(over)}
@@ -394,6 +419,8 @@ const TaskLine: React.FC<TimingDiagramProps & { row: Row; height: number; width:
     </div>
   );
 };
+
+const shortDate = (d: Date) => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
 /** A deadline is at the end of its day, not at the start of the next. */
 const deadlineX = (scale: Scale, deadline: Date) =>

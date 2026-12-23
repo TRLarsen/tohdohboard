@@ -157,6 +157,17 @@ export function draggedTime(scale: Scale, drag: DragKind, fromX: number, toX: nu
   return fixedTime(moved(time.start), moved(time.end));
 }
 
+/**
+ * The start or due date that dragging that end of a task's line to a position means: the day whose
+ * edge is nearest. The start can't pass the due date, nor the other way around.
+ */
+export function draggedDate({ days }: Scale, end: 'start' | 'due', task: Task, x: number): string {
+  const edge = Math.round(x * days.length);
+  const date = dateText(days[between(0, end === 'start' ? edge : edge - 1, days.length - 1)]);
+  if (end === 'start') return task.dueDate && date > task.dueDate ? task.dueDate : date;
+  return task.startDate && date < task.startDate ? task.startDate : date;
+}
+
 /** The time from one position to another, for a new entry. */
 export function selectedTime(scale: Scale, x1: number, x2: number, snap: number | null): BlockTime {
   const [first, last] = [pointAt(scale, Math.min(x1, x2)), pointAt(scale, Math.max(x1, x2))];
@@ -177,6 +188,15 @@ export function drawnSpan(time: BlockTime): [Date, Date] {
 
 /** The end of the day a task is due, which is when it becomes late. */
 export const deadlineOf = (task: Task) => (task.dueDate ? localDate(task.dueDate, '00:00', 1) : undefined);
+
+/** The task that is being worked on: of those in the column for work, the one that came there last. */
+export function currentTask(tasks: Task[], sessions: WorkSession[], workColumn?: string): Task | undefined {
+  // Its worked time is missing in past periods.
+  const since = (task: Task) => sessions.find(s => s.taskId === task.id && !s.end)?.start ?? '';
+  return tasks
+    .filter(t => t.status === workColumn)
+    .sort((a, b) => since(b).localeCompare(since(a)) || b.updatedAt.localeCompare(a.updatedAt))[0];
+}
 
 /** One line of the diagram. */
 export interface Row {

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { Task, TimeBlock, WorkSession } from '@/types';
 import { dateText, localDate, looseTime, timeOnDay, toRfc3339 } from './calendar.ts';
 import {
-  countedMinutes, daysOf, draggedTime, dueText, durationText, isSplit, levels, minutesOver, position, rowsFor, scaleFor, selectedTime, snapFor, step, workedParts, type Row,
+  countedMinutes, currentTask, daysOf, draggedDate, draggedTime, dueText, durationText, isSplit, levels, minutesOver, position, rowsFor, scaleFor, selectedTime, snapFor, step, workedParts, type Row,
 } from './timeline.ts';
 
 process.env.TZ = 'America/Denver';
@@ -130,4 +130,21 @@ test('due dates in words', () => {
 test('entries that overlap are on different levels', () => {
   const span = (from: string, to: string): [Date, Date] => [localDate('2026-01-05', from), localDate('2026-01-05', to)];
   assert.deepEqual(levels([span('12:00', '13:00'), span('08:00', '17:00'), span('13:00', '14:00'), span('17:00', '18:00')]), [1, 0, 1, 0]);
+});
+
+test('dragging an end of a line sets the date to the nearest day', () => {
+  const dates = (fields: Partial<Task>, end: 'start' | 'due', ...xs: number[]) => xs.map(x => draggedDate(week, end, task('a', fields), x).slice(8));
+  // The start is at the beginning of its day, and the deadline at the end.
+  assert.deepEqual(dates({}, 'start', -1, 1 / 7, 1.4 / 7, 1.6 / 7, 1), ['05', '06', '06', '07', '11']);
+  assert.deepEqual(dates({}, 'due', -1, 1 / 7, 1.4 / 7, 1.6 / 7, 1), ['05', '05', '05', '06', '11']);
+  assert.deepEqual(dates({ dueDate: '2026-01-07' }, 'start', 1), ['07']);
+  assert.deepEqual(dates({ startDate: '2026-01-07' }, 'due', 0), ['07']);
+});
+
+test('the current task is the one that came to the column for work last', () => {
+  const ongoing = (taskId: string, start: string): WorkSession => ({ ...session('2026-01-05', start, start), taskId, end: undefined });
+  const tasks = [task('a', { status: 'doing' }), task('b', { status: 'doing' }), task('c', { updatedAt: '2026-01-05' })];
+  assert.equal(currentTask(tasks, [ongoing('a', '09:00'), ongoing('b', '10:00')], 'doing')?.id, 'b');
+  assert.equal(currentTask([...tasks, task('d', { status: 'doing', updatedAt: '2026-01-05' })], [], 'doing')?.id, 'd');
+  assert.equal(currentTask(tasks, [], 'review'), undefined);
 });

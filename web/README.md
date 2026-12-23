@@ -47,8 +47,10 @@ A sprint is a fixed period, two weeks by default, with the tasks you choose for 
 - The line of a task runs from its start date to its deadline, with a mark at each. A side without a date has no mark. After the deadline the line is dashed and red.
 - Dashed boxes are planned time, and filled ones are worked time: the time the task was in the Doing column. Another column can be chosen in the settings, and work after the deadline is red.
 - When you work on several tasks at once, the time is split evenly between them. With up to three days, the box is then lower: at half the height, half of the time counts. A short task within a long one pauses the long one instead: one that takes up to 30 minutes, or less than a quarter of the time.
-- With up to three days, planned time is above the line and worked time below it. The longer views group tasks by swimlane and goal, and show one swimlane in full. Click another to unfold that one.
+- With up to three days, planned time is above the line and worked time below it. The longer views group tasks by swimlane and goal. At first only the swimlane of the task you are working on is unfolded, or the one with the most tasks if none is in the Doing column. Click any swimlane to fold or unfold it, or use **Expand all**.
 - The hours from 8 AM to 8 PM are shown, and more if something is planned or done outside them. **All 24 hours** shows the rest.
+
+To change a task's start date or deadline, drag the mark at that end of its line, in any view but the day. To set a date for the first time, click the name of the task, or the pencil in the list.
 
 To plan time:
 

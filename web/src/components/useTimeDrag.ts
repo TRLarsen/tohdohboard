@@ -1,14 +1,17 @@
 'use client';
 
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import type { BlockTime, TimeBlock } from '@/types';
-import { draggedTime, selectedTime, snapFor, type Scale } from '@/lib/timeline';
+import type { BlockTime, Task, TimeBlock } from '@/types';
+import { localDate, looseTime } from '@/lib/calendar';
+import { draggedDate, draggedTime, selectedTime, snapFor, type Scale } from '@/lib/timeline';
 
 /** What the pointer is dragging. */
 export type Drag =
   /** A task from the list. */
   | { kind: 'new'; taskId: string }
   | { kind: 'move' | 'resize'; block: TimeBlock }
+  /** An end of a task's line. The time then has the new date. */
+  | { kind: 'start' | 'due'; task: Task }
   /** Free time, on the line of a task or on none. `worked` if it is where worked time is shown. */
   | { kind: 'select'; taskId?: string; worked?: boolean };
 
@@ -49,6 +52,9 @@ export function useTimeDrag(axisRef: RefObject<HTMLElement | null>, scale: Scale
       if (drag.kind === 'new' && outside) return null;
       const x = (clientX: number) => (clientX - axis.left) / axis.width;
       const snap = snapFor(latest.current.scale, axis.width);
+      if ('task' in drag) {
+        return looseTime(localDate(draggedDate(latest.current.scale, drag.kind, drag.task, x(e.clientX))));
+      }
       if (drag.kind === 'select') return selectedTime(latest.current.scale, x(pointer.fromX), x(e.clientX), snap);
       const what = drag.kind === 'new' ? { kind: drag.kind } : { kind: drag.kind, time: drag.block.time };
       return draggedTime(latest.current.scale, what, x(pointer.fromX), x(e.clientX), snap);
