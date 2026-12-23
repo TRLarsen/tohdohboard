@@ -94,6 +94,8 @@ interface BoardState {
   setArchiveOpen: (open: boolean) => void;
   loadArchive: () => Promise<void>;
   changeOnServer: (request: () => Promise<void>) => Promise<void>;
+  /** Saves whatever is not saved yet, after the saves before it; throws if that fails. */
+  flushInOrder: () => Promise<void>;
   changeArchive: (request: () => Promise<void>) => Promise<void>;
   archiveTasks: (taskIds: string[]) => Promise<void>;
   restoreTasks: (taskIds: string[]) => Promise<void>;
@@ -360,6 +362,12 @@ export const useStore = create<BoardState>((set, get) => ({
       await get().sync();
     });
     lastSave = result.catch(() => {}); // the caller handles it; the next save still has to run
+    return result;
+  },
+
+  flushInOrder: () => {
+    const result = lastSave.then(() => get().flush());
+    lastSave = result.catch(() => {}); // as above
     return result;
   },
 

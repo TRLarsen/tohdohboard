@@ -21,8 +21,10 @@
 
 #![warn(missing_docs)]
 
+mod calendar;
 mod planning;
 
+pub use calendar::*;
 pub use planning::*;
 
 use serde::{Deserialize, Serialize};
@@ -297,6 +299,12 @@ mod tests {
             declare::<SprintDecision>(&cfg),
             declare::<EndSprint>(&cfg),
             declare::<SettingsChanges>(&cfg),
+            declare::<DayPart>(&cfg),
+            declare::<BlockTime>(&cfg),
+            declare::<TimeBlock>(&cfg),
+            declare::<BlocksData>(&cfg),
+            declare::<NewBlock>(&cfg),
+            declare::<BlockChanges>(&cfg),
         ]
         .concat();
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../web/src/types/index.ts");

@@ -28,7 +28,7 @@ than fall back to the defaults. Every key is documented in
 TOHDOH_CONFIG=./config.toml cargo run -p tohdohboard-server
 ```
 
-If `data.json`, `archive.json` or `planning.json` exists but is not valid JSON, the server
+If `data.json`, `archive.json`, `planning.json` or `blocks.json` exists but is not valid JSON, the server
 answers `500` instead of serving an empty board, so no client overwrites the
 damaged file. Repair or move it aside to recover. Files are written atomically (temporary file + rename).
 
@@ -97,7 +97,7 @@ answers with the same document as `GET /api/planning`:
 
 | Route | Body |
 |---|---|
-| `PATCH /api/planning/settings` | `goalCap` (default 3; going over it only warns), `sprintDays` (default 14) |
+| `PATCH /api/planning/settings` | `goalCap` (default 3; going over it only warns), `sprintDays` (default 14), `dayHours` (default 6; also only warns) |
 | `POST /api/goals` | `title`, and optionally `kind` (`goal` or `vision`), `measure`, `parentId`, `state`, `targetDate`, `target`, `unit` |
 | `PATCH /api/goals/{id}` | The fields to change; `null` clears one |
 | `DELETE /api/goals/{id}` | |
@@ -115,6 +115,25 @@ can be shown to the user. The types are documented in
 The server also records when each task enters and leaves a column, one JSON
 object per line in `moves.jsonl`. Nothing reads it yet; it is there so that time
 spent on tasks can be shown later. Deleting it is safe.
+
+## Time blocks
+
+A time block sets time aside for a task, or for something that isn't on the
+board. It either has a start and an end, or is loose, such as "Saturday
+afternoon". Blocks are stored in `blocks.json`. They stay when their task is
+archived or deleted.
+
+| Route | Body | Response |
+|---|---|---|
+| `GET /api/blocks?start=&end=` | | `{ "blocks": [...] }` for a period of at most 100 days |
+| `POST /api/blocks` | `taskId` or `title`, and `time` | The new block |
+| `PATCH /api/blocks/{id}` | `time`, or `title` if it has no task | The changed block |
+| `DELETE /api/blocks/{id}` | | |
+
+`time` is `{ "kind": "fixed", "start", "end", "timeZone" }` with times such as
+`2026-01-05T09:00:00-07:00`, or `{ "kind": "loose", "date", "part" }`, where
+`part` is `any`, `morning`, `afternoon` or `evening`. In a URL, write the `+` of
+a time zone as `%2B`.
 
 ## Documentation
 

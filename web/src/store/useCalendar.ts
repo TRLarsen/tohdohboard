@@ -1,0 +1,93 @@
+import { create } from 'zustand';
+import type { BlockChanges, NewBlock, TimeBlock } from '@/types';
+import { toRfc3339 } from '@/lib/calendar';
+import { blocksApi } from '@/lib/storage/blocksApi';
+import { RefusedError } from '@/lib/storage/request';
+import { useStore } from './useStore';
+
+const CHANGE_FAILED = "Your change to the calendar couldn't be saved. Check your connection and try again.";
+
+// Requests run one at a time. Otherwise an older answer could arrive last and replace a newer one.
+let lastRequest: Promise<unknown> = Promise.resolve();
+// Changes that are shown, but not saved yet. Answers from before them would undo them on the screen.
+let unsaved = 0;
+let nextTemporaryId = 0;
+
+interface CalendarState {
+  /** The blocks in the period that is shown. */
+  blocks: TimeBlock[];
+  period: { start: Date; end: Date } | null;
+  loadFailed: boolean;
+
+  /** Shows another period. */
+  show: (start: Date, end: Date) => Promise<void>;
+  load: () => Promise<void>;
+  /** Each of these shows the change at once. If saving it fails, they tell the user, undo it and return false. */
+  add: (block: NewBlock) => Promise<boolean>;
+  change: (id: string, changes: BlockChanges) => Promise<boolean>;
+  remove: (id: string) => Promise<boolean>;
+}
+
+export const useCalendar = create<CalendarState>((set, get) => {
+  const inOrder = <T>(request: () => Promise<T>): Promise<T> => {
+    const result = lastRequest.then(request);
+    lastRequest = result.catch(() => {}); // the caller handles it
+    return result;
+  };
+
+  const save = async (blocks: TimeBlock[], request: () => Promise<unknown>) => {
+    set({ blocks });
+    unsaved++;
+    try {
+      await inOrder(request);
+      return true;
+    } catch (error) {
+      console.error('Failed to change the calendar', error);
+      useStore.setState({ saveNotice: error instanceof RefusedError ? error.message : CHANGE_FAILED });
+      return false;
+    } finally {
+      unsaved--;
+      get().load();
+    }
+  };
+
+  return {
+    blocks: [],
+    period: null,
+    loadFailed: false,
+
+    show: (start, end) => {
+      set({ period: { start, end } });
+      return get().load();
+    },
+
+    load: () => inOrder(async () => {
+      const { period } = get();
+      if (!period) return;
+      try {
+        const blocks = await blocksApi.get(toRfc3339(period.start), toRfc3339(period.end));
+        if (unsaved === 0 && get().period === period) set({ blocks, loadFailed: false });
+      } catch (error) {
+        console.error('Failed to load the calendar', error);
+        set({ loadFailed: true });
+      }
+    }),
+
+    add: (block) => {
+      const now = new Date().toISOString();
+      const task = useStore.getState().tasks.find(t => t.id === block.taskId);
+      const shown = { ...block, id: `unsaved-${nextTemporaryId++}`, title: task?.title ?? block.title ?? '', createdAt: now, updatedAt: now };
+      // The server has to know the task, so it gets unsaved board changes first.
+      const request = async () => {
+        if (block.taskId) await useStore.getState().flushInOrder();
+        await blocksApi.add(block);
+      };
+      return save([...get().blocks, shown], request);
+    },
+
+    change: (id, changes) =>
+      save(get().blocks.map(b => (b.id === id ? { ...b, ...changes } : b)), () => blocksApi.change(id, changes)),
+
+    remove: (id) => save(get().blocks.filter(b => b.id !== id), () => blocksApi.delete(id)),
+  };
+});
