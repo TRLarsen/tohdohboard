@@ -1,6 +1,6 @@
 //! Timestamps and positions: how the CLI writes and reads them.
 
-use chrono::{DateTime, SecondsFormat, Utc};
+use chrono::{DateTime, Local, SecondsFormat, Utc};
 use serde_json::Number;
 
 /// The current time as the RFC 3339 UTC string the CLI writes into timestamps.
@@ -14,6 +14,16 @@ pub fn short_time(stored: &str) -> String {
     DateTime::parse_from_rfc3339(stored)
         .map(|t| t.with_timezone(&Utc).format("%Y-%m-%d %H:%M").to_string())
         .unwrap_or_else(|_| stored.to_string())
+}
+
+/// The beginning of an id, as shown in tables. Usually enough to name the item.
+pub fn short_id(id: &str) -> String {
+    id.chars().take(8).collect()
+}
+
+/// Today's date where the user is.
+pub fn today() -> String {
+    Local::now().date_naive().to_string()
 }
 
 /// Numeric value of an optional `position`; a missing one counts as 0.

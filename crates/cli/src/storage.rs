@@ -11,11 +11,12 @@
 //! versions have no such check: there the last writer wins.
 
 use anyhow::{Context as AnyhowContext, Result, bail};
-use reqwest::StatusCode;
+use reqwest::{Method, StatusCode};
 use reqwest::header::{ETAG, IF_MATCH};
+use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::env;
-use tohdohboard_types::{ArchiveData, ArchivedCount, ArchivedTask, RestoredCount, TaskIds, TohdohBoardData};
+use tohdohboard_types::{ArchiveData, ArchivedCount, ArchivedTask, PlanningData, RestoredCount, TaskIds, TohdohBoardData};
 
 /// The save was refused because the board has changed since it was loaded.
 /// Nothing was written.
@@ -128,6 +129,41 @@ impl Storage {
         let reply: RestoredCount = post_ids(&sibling_url(&self.url, "archive/restore")?, ids)?;
         Ok(reply.restored)
     }
+
+    /// Loads goals, sprints and their settings (`GET /api/planning`).
+    ///
+    /// # Errors
+    ///
+    /// Same failure modes as [`Storage::load`].
+    pub fn planning(&self) -> Result<PlanningData> {
+        parse_json(get(&sibling_url(&self.url, "planning")?, "goals and sprints")?, "planning")
+    }
+
+    /// Sends a change to a goal, a sprint or the settings, and returns the new
+    /// state of it all. `path` is the part of the URL after `/api/`.
+    ///
+    /// # Errors
+    ///
+    /// Fails with the server's message if the change breaks a rule. Otherwise
+    /// the same failure modes as [`Storage::load`].
+    pub fn change_planning(&self, method: Method, path: &str, body: &impl Serialize) -> Result<PlanningData> {
+        let resp = reqwest::blocking::Client::new()
+            .request(method, sibling_url(&self.url, path)?)
+            .json(body)
+            .send()
+            .context("Failed to reach remote server")?;
+        if matches!(resp.status(), StatusCode::NOT_FOUND | StatusCode::UNPROCESSABLE_ENTITY) {
+            let status = resp.status();
+            let message = resp.text()?;
+            // Servers without goals and sprints send no text.
+            match message.trim() {
+                "" => bail!("Remote server returned error: {status}"),
+                message => bail!("{message}"),
+            }
+        }
+        check_status(&resp)?;
+        parse_json(resp, "planning")
+    }
 }
 
 /// Fails with the HTTP status if `resp` is not a success.
@@ -223,5 +259,19 @@ mod tests {
         assert!(requests[0].contains(r#"{"taskIds":["a"]}"#), "{}", requests[0]);
         assert!(requests[1].starts_with("GET /api/archive "), "{}", requests[1]);
         assert!(requests[2].starts_with("POST /api/archive/restore "), "{}", requests[2]);
+    }
+
+    #[test]
+    fn a_refused_planning_change_shows_the_servers_message() {
+        let (url, requests) = test_server::start(vec![
+            reply("422 Unprocessable Entity", "", "The title is missing.\n"),
+            reply("404 Not Found", "", ""),
+        ]);
+        let st = Storage::remote(url);
+        let err = st.change_planning(Method::PATCH, "goals/a", &()).unwrap_err();
+        assert_eq!(err.to_string(), "The title is missing.");
+        let err = st.change_planning(Method::PATCH, "goals/a", &()).unwrap_err();
+        assert!(err.to_string().contains("404"), "{err}");
+        assert!(requests.iter().next().unwrap().starts_with("PATCH /api/goals/a "));
     }
 }

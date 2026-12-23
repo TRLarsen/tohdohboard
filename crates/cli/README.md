@@ -27,7 +27,7 @@ tohdoh list
 
 Add this export to your `.bashrc` or `.zshrc` to make it permanent.
 
-`TOHDOH_URL` is the full URL of `/api/data`. Other endpoints (the archive) are derived from it by replacing the trailing `/data`, so it must end in `/data`.
+`TOHDOH_URL` is the full URL of `/api/data`. Other endpoints (the archive, goals and sprints) are derived from it by replacing the trailing `/data`, so it must end in `/data`.
 
 If the board is changed elsewhere while a command is running, the server refuses the save instead of losing that change, and the CLI repeats the command on the latest board. If the board keeps changing, the command fails after 10 attempts and nothing is saved. This needs a server that sends board versions. With an older one, the last save wins.
 
@@ -55,6 +55,22 @@ Contexts and columns are referred to by their **id** (e.g. `work`, `todo`), not 
 * **Due dates**:
   `tohdoh add "Title" --context work --due 2026-12-01` or `tohdoh due <TASK_ID_PREFIX> 2026-12-01` (`none` clears it).
   Dates you type must be `YYYY-MM-DD` (a real calendar date). `list` shows the date in a `Due` column. The date is stored as `dueDate` for other clients, such as the web app; a `dueDate` already on a task is passed through untouched.
+* **Start dates**:
+  `tohdoh add "Title" --context work --start 2026-11-20` or `tohdoh start <TASK_ID_PREFIX> 2026-11-20` (`none` clears it).
+* **Goals**:
+  `tohdoh goal list` shows visions, goals and smaller goals with their progress (`--all` includes closed ones).
+  `tohdoh goal add "Submit a paper" --by 2027-02-26`, `tohdoh goal add "First draft" --part-of <GOAL_ID_PREFIX>`,
+  `tohdoh goal add "Contact every home" --count 60 --unit homes`, `tohdoh goal add "A sentence" --vision`,
+  `tohdoh goal log <GOAL_ID_PREFIX> --amount 14 "North side"`,
+  `tohdoh goal set <GOAL_ID_PREFIX> --state done` (or `active`, `later`, `dropped`; see `tohdoh goal set --help`).
+  `tohdoh link <TASK_ID_PREFIX> <GOAL_ID_PREFIX>` makes a task count towards a goal (`none` unlinks it).
+* **Sprints**:
+  `tohdoh sprint start --focus "First draft"`, `tohdoh sprint add <TASK_ID_PREFIX>...`, `tohdoh sprint remove <TASK_ID_PREFIX>...`, `tohdoh sprint show`.
+  Ending a sprint needs a decision for each unfinished task:
+  `tohdoh sprint end --carry <TASK_ID_PREFIX>... --backlog <TASK_ID_PREFIX>... --drop <TASK_ID_PREFIX>... --next 2027-01-05`.
+  Dropped tasks move to the archive.
+* **Goal cap and sprint length**:
+  `tohdoh settings`, `tohdoh settings --goal-cap 3 --sprint-days 14`
 * **Move a task**:
   `tohdoh move <TASK_ID_PREFIX> --status done --context projects`
 * **Delete a task**:
