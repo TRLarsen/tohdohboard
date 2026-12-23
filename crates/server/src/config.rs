@@ -31,6 +31,26 @@ pub struct Config {
     pub web_dir: Option<PathBuf>,
     /// Automatic archiving of finished tasks.
     pub archive: ArchiveConfig,
+    /// Calendars to read from Google. Unset by default.
+    pub google: Option<GoogleConfig>,
+}
+
+/// The `[google]` table.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GoogleConfig {
+    /// The JSON key file of the service account. A leading `~` is expanded.
+    pub key_file: PathBuf,
+    /// Ids of the calendars to read, which must be shared with the service
+    /// account. The id of a person's main calendar is their email address.
+    pub calendars: Vec<String>,
+    /// Address of the Calendar API. Only tests change it.
+    #[serde(default = "google_api")]
+    pub api_url: String,
+}
+
+fn google_api() -> String {
+    "https://www.googleapis.com/calendar/v3".to_owned()
 }
 
 /// The `[archive]` table.
@@ -57,6 +77,7 @@ impl Default for Config {
             data_dir: PathBuf::from("~/.tohdohboard"),
             web_dir: None,
             archive: ArchiveConfig::default(),
+            google: None,
         }
     }
 }
@@ -73,7 +94,7 @@ impl Default for ArchiveConfig {
 }
 
 impl Config {
-    /// Parses a config file's contents and expands `~` in `data_dir` and `web_dir`.
+    /// Parses a config file's contents and expands `~` in paths.
     ///
     /// # Errors
     ///
@@ -83,6 +104,9 @@ impl Config {
         let mut config: Config = toml::from_str(text)?;
         config.data_dir = expand_tilde(&config.data_dir)?;
         config.web_dir = config.web_dir.as_deref().map(expand_tilde).transpose()?;
+        if let Some(google) = &mut config.google {
+            google.key_file = expand_tilde(&google.key_file)?;
+        }
         Ok(config)
     }
 
@@ -166,6 +190,9 @@ mod tests {
             done_column = "finished"
             after_days = 3
             delete_after_days = 90
+            [google]
+            key_file = "~/key.json"
+            calendars = ["me@example.com"]
             "#,
         )
         .unwrap();
@@ -176,6 +203,9 @@ mod tests {
         assert_eq!(c.archive.done_column, "finished");
         assert_eq!(c.archive.after_days, 3);
         assert_eq!(c.archive.delete_after_days, 90);
+        let google = c.google.unwrap();
+        assert_eq!(google.key_file, dirs::home_dir().unwrap().join("key.json"));
+        assert_eq!(google.calendars, ["me@example.com"]);
     }
 
     #[test]

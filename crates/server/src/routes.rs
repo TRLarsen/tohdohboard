@@ -1,6 +1,6 @@
 //! HTTP handlers and the [`router`] that wires them up.
 
-use axum::extract::{FromRequestParts, Path, Request, State};
+use axum::extract::{FromRequestParts, Path, Query, Request, State};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
@@ -10,14 +10,16 @@ use axum::{Json, Router};
 use chrono::Utc;
 use serde_json::{Value, json};
 use tohdohboard_types::{
-    ArchivedCount, EndSprint, GoalChanges, NewProgress, NewSprint, PlanningData, RestoredCount,
-    SettingsChanges, SprintChanges, TaskIds,
+    ArchivedCount, BlockChanges, BlocksData, EndSprint, EventsData, GoalChanges, NewBlock,
+    NewProgress, NewSprint, PlanningData, RestoredCount, SettingsChanges, SprintChanges, TaskIds,
+    TimeBlock,
 };
 use tower_http::cors::{Any, CorsLayer};
 use tower_http::services::{ServeDir, ServeFile};
 
 use crate::AppState;
 use crate::archive;
+use crate::blocks::{self, Period};
 use crate::planning::{self, Planning, Refusal, Tasks};
 use crate::store::{Board, BoardFiles};
 use crate::version;
@@ -52,6 +54,9 @@ pub fn router(state: AppState) -> Router {
         .route("/api/sprints/:id/tasks", post(post_sprint_tasks))
         .route("/api/sprints/:id/tasks/remove", post(post_sprint_tasks_remove))
         .route("/api/sprints/:id/end", post(post_sprint_end))
+        .route("/api/blocks", get(get_blocks).post(post_block))
+        .route("/api/blocks/:id", patch(patch_block).delete(delete_block))
+        .route("/api/events", get(get_events))
         // Keeps mistyped API paths from being answered by the web app.
         .route("/api/*path", any(|| async { StatusCode::NOT_FOUND }))
         .layer(cors)
@@ -441,4 +446,69 @@ async fn post_sprint_end(
         })
         .await?;
     Ok(Json(data))
+}
+
+/// `GET /api/blocks?start=&end=`: the time blocks of a period.
+async fn get_blocks(
+    board: Board,
+    Query(period): Query<Period>,
+) -> Result<Json<BlocksData>, AppError> {
+    let period = period.parse()?;
+    let stored = board.with_files(|files| files.read_blocks()).await?;
+    let blocks = blocks::within(stored.blocks, &period);
+    Ok(Json(BlocksData { blocks }))
+}
+
+/// `POST /api/blocks`: sets time aside. Answers with the new block.
+async fn post_block(
+    board: Board,
+    Json(body): Json<NewBlock>,
+) -> Result<Json<TimeBlock>, AppError> {
+    let block = board
+        .with_files(move |files| {
+            let mut stored = files.read_blocks()?;
+            let block = blocks::add(&mut stored, body, &files.read_board()?, Utc::now())?;
+            files.write_blocks(&stored)?;
+            Ok(block)
+        })
+        .await?;
+    Ok(Json(block))
+}
+
+/// `PATCH /api/blocks/{id}`: moves or renames a block. Answers with the block.
+async fn patch_block(
+    board: Board,
+    Path(id): Path<String>,
+    Json(body): Json<BlockChanges>,
+) -> Result<Json<TimeBlock>, AppError> {
+    let block = board
+        .with_files(move |files| {
+            let mut stored = files.read_blocks()?;
+            let block = blocks::change(&mut stored, &id, body, Utc::now())?;
+            files.write_blocks(&stored)?;
+            Ok(block)
+        })
+        .await?;
+    Ok(Json(block))
+}
+
+/// `DELETE /api/blocks/{id}`: deletes a block. Its task stays.
+async fn delete_block(board: Board, Path(id): Path<String>) -> Result<StatusCode, AppError> {
+    board
+        .with_files(move |files| {
+            let mut stored = files.read_blocks()?;
+            blocks::delete(&mut stored, &id)?;
+            files.write_blocks(&stored)
+        })
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `GET /api/events?start=&end=`: the events of a period from the connected
+/// calendars. Calendars that can't be read are reported in the reply.
+async fn get_events(
+    State(state): State<AppState>,
+    Query(period): Query<Period>,
+) -> Result<Json<EventsData>, AppError> {
+    Ok(Json(state.calendar.events(&period.parse()?).await))
 }

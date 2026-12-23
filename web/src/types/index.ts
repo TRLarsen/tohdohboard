@@ -346,7 +346,11 @@ goalCap: number,
 /**
  * Length of a new sprint in days.
  */
-sprintDays: number, };
+sprintDays: number, 
+/**
+ * How many hours to plan in a day at most. Going over it only shows a warning.
+ */
+dayHours: number, };
 
 /**
  * What a goal's progress is measured in.
@@ -624,4 +628,159 @@ goalCap?: number,
 /**
  * See `PlanningSettings`.
  */
-sprintDays?: number, };
+sprintDays?: number, 
+/**
+ * See `PlanningSettings`.
+ */
+dayHours?: number, };
+
+/**
+ * An event read from a connected calendar. TohdohBoard never changes these.
+ */
+export type CalendarEvent = { 
+/**
+ * Identifier, unique together with `calendarId`.
+ */
+id: string, 
+/**
+ * Which calendar it is from.
+ */
+calendarId: string, 
+/**
+ * Shared by all repeats of a recurring event.
+ */
+seriesId?: string, 
+/**
+ * Title; empty if the event has none or it isn't shared.
+ */
+title: string, 
+/**
+ * Whether it takes whole days. Then `start` and `end` are dates.
+ */
+allDay: boolean, 
+/**
+ * When it starts: RFC 3339 with an offset, or `YYYY-MM-DD`.
+ */
+start: string, 
+/**
+ * When it is over, in the same form. The last day of an all-day event is
+ * the day before.
+ */
+end: string, };
+
+/**
+ * Reply to `GET /api/events`.
+ */
+export type EventsData = { 
+/**
+ * Whether a calendar is set up in the server's configuration.
+ */
+connected: boolean, 
+/**
+ * The events in the period, earliest first.
+ */
+events: Array<CalendarEvent>, 
+/**
+ * Messages for the user about calendars that couldn't be read. Their
+ * events are missing or out of date.
+ */
+problems: Array<string>, };
+
+/**
+ * A part of a day, for plans without a fixed time.
+ */
+export type DayPart = "any" | "morning" | "afternoon" | "evening";
+
+/**
+ * When a time block is.
+ */
+export type BlockTime = { "kind": "fixed", 
+/**
+ * Start, as RFC 3339 with an offset.
+ */
+start: string, 
+/**
+ * End, as RFC 3339 with an offset.
+ */
+end: string, 
+/**
+ * The time zone it was planned in, such as `America/Denver`.
+ */
+timeZone: string, } | { "kind": "loose", 
+/**
+ * The day, as `YYYY-MM-DD`.
+ */
+date: string, 
+/**
+ * The part of the day.
+ */
+part: DayPart, };
+
+/**
+ * Time set aside for a task, or for something that isn't on the board. A task
+ * can have several.
+ */
+export type TimeBlock = { 
+/**
+ * Unique identifier, given by the server.
+ */
+id: string, 
+/**
+ * The task it is for. The task may have been archived or deleted since.
+ */
+taskId?: string, 
+/**
+ * What it is for. With a `taskId`, the task's title when the block was made.
+ */
+title: string, 
+/**
+ * When it is.
+ */
+time: BlockTime, 
+/**
+ * When the block was created (RFC 3339 UTC).
+ */
+createdAt: string, 
+/**
+ * When the block was last changed (RFC 3339 UTC).
+ */
+updatedAt: string, };
+
+/**
+ * Reply to `GET /api/blocks`.
+ */
+export type BlocksData = { 
+/**
+ * The blocks in the period, in the order they were created.
+ */
+blocks: Array<TimeBlock>, };
+
+/**
+ * Body of `POST /api/blocks`. Needs a `taskId` or a `title`.
+ */
+export type NewBlock = { 
+/**
+ * The task it is for. It has to be on the board.
+ */
+taskId?: string, 
+/**
+ * What it is for. Ignored if there is a `taskId`.
+ */
+title?: string, 
+/**
+ * When it is.
+ */
+time: BlockTime, };
+
+/**
+ * Body of `PATCH /api/blocks/{id}`. Fields that are left out stay as they are.
+ */
+export type BlockChanges = { 
+/**
+ * See `TimeBlock`. Can't be changed on a block for a task.
+ */
+title?: string, 
+/**
+ * See `TimeBlock`.
+ */
+time?: BlockTime, };

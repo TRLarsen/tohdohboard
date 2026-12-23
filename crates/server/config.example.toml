@@ -9,7 +9,7 @@
 bind = "0.0.0.0:3001"
 
 # Directory holding data.json (the board), archive.json, planning.json (goals
-# and sprints) and moves.jsonl (when tasks changed columns).
+# and sprints), blocks.json (planned time) and moves.jsonl (when tasks changed columns).
 # A leading "~" is the home directory.
 data_dir = "~/.tohdohboard"
 
@@ -34,3 +34,13 @@ after_days = 14
 # Permanently delete archived tasks this many days after archiving.
 # 0 = never delete (deletion is opt-in).
 delete_after_days = 0
+
+# Shows events from Google Calendar next to your planned time. TohdohBoard only
+# reads them. Not set by default. The server README explains the setup.
+# [google]
+# The key file of a Google service account. It is a secret: keep it out of the
+# repository and readable only by you (chmod 600).
+# key_file = "~/.config/tohdohboard/google-key.json"
+# Ids of the calendars, each shared with the service account. For your main
+# calendar this is your email address.
+# calendars = ["you@example.com"]

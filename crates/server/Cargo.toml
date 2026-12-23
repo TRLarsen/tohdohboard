@@ -14,6 +14,10 @@ dirs = "5.0"
 anyhow = "1.0"
 toml = { version = "0.8", default-features = false, features = ["parse"] }
 chrono = { version = "0.4", default-features = false, features = ["std", "now"] }
+reqwest = { version = "0.13.2", features = ["json"] }
+aws-lc-rs = "1"
+rustls-pki-types = "1"
+base64 = "0.22"
 uuid = { version = "1.10", features = ["v4"] }
 
 [dev-dependencies]

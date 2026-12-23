@@ -24,6 +24,10 @@
 //!   `PATCH /api/sprints/{id}`, `POST /api/sprints/{id}/tasks`,
 //!   `.../tasks/remove` and `.../end`. Requests that break a rule get `422`
 //!   with a message for the user.
+//! * `GET /api/blocks?start=&end=` returns the time blocks of a period;
+//!   `POST /api/blocks`, `PATCH` and `DELETE /api/blocks/{id}` change them.
+//! * `GET /api/events?start=&end=` returns the events of a period from the
+//!   configured Google calendars.
 //!
 //! There is no authentication, and CORS allows any origin, so run it only on a
 //! trusted network such as a tailnet.
@@ -34,6 +38,9 @@
 //! * [`store`]: atomic, per-board-locked file storage.
 //! * [`archive`]: pure archive and sweep logic.
 //! * [`planning`]: the rules for goals and sprints.
+//! * [`blocks`]: the rules for time blocks.
+//! * [`calendar`]: events from outside calendars, whatever their source.
+//! * [`google`]: reading Google Calendar.
 //! * [`moves`]: the history of task moves.
 //! * [`version`]: board versions, to detect conflicting saves.
 //! * [`routes`]: the HTTP handlers.
@@ -42,7 +49,10 @@
 #![warn(rustdoc::broken_intra_doc_links)]
 
 pub mod archive;
+pub mod blocks;
+pub mod calendar;
 pub mod config;
+pub mod google;
 pub mod moves;
 pub mod planning;
 pub mod routes;
@@ -61,12 +71,15 @@ pub struct AppState {
     pub config: Arc<Config>,
     /// Per-board locks and handles.
     pub boards: Arc<store::Boards>,
+    /// The connected calendars.
+    pub calendar: Arc<calendar::Calendar>,
 }
 
 impl AppState {
     /// Creates the state for a configuration.
     pub fn new(config: Config) -> Self {
         Self {
+            calendar: Arc::new(calendar::Calendar::new(config.google.as_ref())),
             config: Arc::new(config),
             boards: Arc::default(),
         }

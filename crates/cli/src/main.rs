@@ -201,7 +201,7 @@ enum Commands {
         #[command(subcommand)]
         command: sprints::SprintCommand,
     },
-    /// Show or change the goal cap and the sprint length
+    /// Show or change the goal cap, the sprint length and the hours to plan in a day
     Settings {
         /// How many goals to have active at once (going over it only warns)
         #[arg(long)]
@@ -209,6 +209,9 @@ enum Commands {
         /// Length of new sprints in days
         #[arg(long)]
         sprint_days: Option<u32>,
+        /// How many hours to plan in a day at most (going over it only warns)
+        #[arg(long)]
+        day_hours: Option<u32>,
     },
     /// Add a context (swimlane)
     ///
@@ -447,15 +450,16 @@ fn run(storage: &Storage, command: Commands) -> Result<()> {
         }
         Commands::Goal { command } => goals::run(storage, command)?,
         Commands::Sprint { command } => sprints::run(storage, &data, command)?,
-        Commands::Settings { goal_cap, sprint_days } => {
-            let planning = if goal_cap.is_some() || sprint_days.is_some() {
-                let changes = SettingsChanges { goal_cap, sprint_days };
+        Commands::Settings { goal_cap, sprint_days, day_hours } => {
+            let planning = if goal_cap.is_some() || sprint_days.is_some() || day_hours.is_some() {
+                let changes = SettingsChanges { goal_cap, sprint_days, day_hours };
                 storage.change_planning(Method::PATCH, "planning/settings", &changes)?
             } else {
                 storage.planning()?
             };
             println!("Goal cap: {}", planning.settings.goal_cap);
             println!("Sprint length: {} days", planning.settings.sprint_days);
+            println!("Hours to plan in a day: {}", planning.settings.day_hours);
         }
         Commands::Delete { task_id } => {
             let id = resolve_prefix(&data.tasks, &task_id)?;
