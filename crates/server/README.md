@@ -137,6 +137,10 @@ sudo ufw allow in on tailscale0 to any port 3001
 sudo ufw deny 3001
 ```
 
+If you added the deny rule before, run `sudo ufw delete deny 3001` first.
+Otherwise it stays ahead of the allow rule, because `ufw` skips rules that
+already exist.
+
 The rules only work while `ufw` is on. Check with `sudo ufw status`. If it is
 inactive, turn it on, but allow SSH first if you connect that way, or you may
 lock yourself out. `ufw` then blocks all other incoming connections by default,
@@ -152,6 +156,10 @@ sudo ufw enable
 For a stable and secure production setup, it is recommended to run the server as a `systemd` service.
 
 ### 1. Build the Binary and the Web App
+You need a C compiler (`sudo apt install build-essential`), a recent stable Rust
+from [rustup](https://rustup.rs) and Node.js 22.18 or newer. The Rust and Node.js
+packages of Ubuntu 24.04 are too old.
+
 First, compile the production-ready binary and build the web app:
 ```bash
 cd tohdohboard
@@ -159,7 +167,13 @@ cargo build --release -p tohdohboard-server
 (cd web && npm ci && npm run build)
 ```
 
-Then set `web_dir` in `config.toml` as described under [Web app](#web-app).
+If you have no `config.toml` yet, start from the example:
+```bash
+mkdir -p ~/.config/tohdohboard
+cp -n crates/server/config.example.toml ~/.config/tohdohboard/config.toml
+```
+
+Then set `web_dir` in it as described under [Web app](#web-app).
 Without it, the server delivers only the API and answers `404` at `/`. If you
 only use the CLI, skip the web app.
 
@@ -183,6 +197,7 @@ Restart=always
 # Security Hardening
 ProtectSystem=full
 ProtectHome=read-only
+# Must exist, and must match data_dir if you changed it in config.toml
 ReadWritePaths=/home/your-username/.tohdohboard
 PrivateTmp=true
 NoNewPrivileges=true
@@ -192,17 +207,26 @@ WantedBy=multi-user.target
 ```
 
 ### 3. Permissions & Startup
-Ensure your user owns the data directory:
+Create the data directory if needed, and ensure your user owns it. The service
+does not start without it:
 ```bash
+mkdir -p ~/.tohdohboard
 sudo chown -R your-username:your-username ~/.tohdohboard
 ```
 
-Enable and start the service:
+If the server already runs another way, such as `pm2`, stop it first, because
+only one process can use port 3001. For `pm2`, find its name with `pm2 list`, then
+run `pm2 delete <name>` and `pm2 save`.
+
+Enable and start the service, then check that it runs:
 ```bash
 sudo systemctl daemon-reload
 sudo systemctl enable tohdohboard-server
 sudo systemctl start tohdohboard-server
+systemctl status tohdohboard-server
 ```
+
+If it failed, `sudo journalctl -u tohdohboard-server` shows why.
 
 ### 4. Updating
 After updating the code with `git pull`, rebuild both parts and restart the server:
