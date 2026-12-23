@@ -126,14 +126,21 @@ archived or deleted.
 | Route | Body | Response |
 |---|---|---|
 | `GET /api/blocks?start=&end=` | | `{ "blocks": [...] }` for a period of at most 100 days |
-| `POST /api/blocks` | `taskId` or `title`, and `time` | The new block |
-| `PATCH /api/blocks/{id}` | `time`, or `title` if it has no task | The changed block |
+| `POST /api/blocks` | `taskId` or `title`, `time`, and `repeat` if it repeats | The new block |
+| `PATCH /api/blocks/{id}` | `time`, `repeat`, or `title` if it has no task | The changed block |
 | `DELETE /api/blocks/{id}` | | |
 
 `time` is `{ "kind": "fixed", "start", "end", "timeZone" }` with times such as
 `2026-01-05T09:00:00-07:00`, or `{ "kind": "loose", "date", "part" }`, where
 `part` is `any`, `morning`, `afternoon` or `evening`. In a URL, write the `+` of
 a time zone as `%2B`.
+
+`repeat` is `{ "days": ["mon", "wed"], "until": "2026-05-08" }`; `until` is
+optional, and no days end the repeating. The block keeps its local time when the
+clocks change. `GET` returns it once for each time in the period, always with the
+same `id`. To change or delete entries, add `?date=2026-01-05&scope=one` or
+`scope=later` to the URL. `one` turns that entry into a block of its own; `later`
+leaves the entries before it as they were.
 
 ## Documentation
 

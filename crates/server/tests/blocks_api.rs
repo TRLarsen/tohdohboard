@@ -100,3 +100,99 @@ async fn blocks_can_be_moved_renamed_and_deleted() {
     assert_eq!(t.send("DELETE", &url, &[], None).await.status, StatusCode::NOT_FOUND);
     assert_eq!(send(&t, "PATCH", &url, json!({})).await.status, StatusCode::NOT_FOUND);
 }
+
+/// The start of each block with this title in a period.
+async fn starts(t: &TestApp, title: &str, start: &str, end: &str) -> Vec<String> {
+    let blocks = t.get(&format!("/api/blocks?start={start}&end={end}")).await.json()["blocks"].clone();
+    let named = blocks.as_array().unwrap().iter().filter(|b| b["title"] == title).cloned().collect::<Vec<_>>();
+    named.iter().map(|b| b["time"]["start"].as_str().or(b["time"]["date"].as_str()).unwrap().to_owned()).collect()
+}
+
+const WEEK: (&str, &str) = ("2026-01-04T00:00:00-07:00", "2026-01-11T00:00:00-07:00");
+
+async fn add_class(t: &TestApp, days: Value) -> String {
+    let block = add(t, json!({ "title": "Class", "time": nine_to_ten(), "repeat": { "days": days } })).await;
+    format!("/api/blocks/{}", block["id"].as_str().unwrap())
+}
+
+#[tokio::test]
+async fn repeating_blocks_keep_their_local_time() {
+    let t = TestApp::new("");
+    // Starts on the first of its days, and lasts over midnight.
+    let sleep = fixed("2026-03-06T23:00:00-07:00", "2026-03-07T07:00:00-07:00");
+    let block = add(&t, json!({ "title": "Sleep", "time": sleep, "repeat": { "days": ["sun", "sat", "sun"], "until": "2026-03-14" } })).await;
+    assert_eq!(block["repeat"], json!({ "days": ["sat", "sun"], "until": "2026-03-14" }));
+    assert_eq!(block["time"], fixed("2026-03-07T23:00:00-07:00", "2026-03-08T07:00:00-06:00"));
+    assert_eq!(
+        starts(&t, "Sleep", "2026-03-01T00:00:00-07:00", "2026-04-01T00:00:00-06:00").await,
+        ["2026-03-07T23:00:00-07:00", "2026-03-08T23:00:00-06:00", "2026-03-14T23:00:00-06:00"]
+    );
+    // It is still running the next morning.
+    let sunday = ("2026-03-08T00:00:00-07:00", "2026-03-08T12:00:00-06:00");
+    assert_eq!(starts(&t, "Sleep", sunday.0, sunday.1).await, ["2026-03-07T23:00:00-07:00"]);
+
+    // 2:30 doesn't exist on the day the clocks go forward.
+    let night = fixed("2026-03-07T02:30:00-07:00", "2026-03-07T03:00:00-07:00");
+    add(&t, json!({ "title": "Backup", "time": night, "repeat": { "days": ["sat", "sun"] } })).await;
+    let res = t.get(&format!("/api/blocks?start={}&end={}", sunday.0, sunday.1)).await.json();
+    let backup = res["blocks"].as_array().unwrap().iter().find(|b| b["title"] == "Backup").unwrap().clone();
+    assert_eq!(backup["time"], fixed("2026-03-08T03:30:00-06:00", "2026-03-08T04:00:00-06:00"));
+
+    let loose = json!({ "kind": "loose", "date": "2026-01-05", "part": "morning" });
+    add(&t, json!({ "title": "Tidy up", "time": loose, "repeat": { "days": ["sat"] } })).await;
+    assert_eq!(starts(&t, "Tidy up", WEEK.0, WEEK.1).await, ["2026-01-10"]);
+}
+
+#[tokio::test]
+async fn one_entry_of_a_repeating_block_can_be_changed_or_deleted() {
+    let t = TestApp::new("");
+    let url = add_class(&t, json!(["mon", "wed", "fri"])).await;
+
+    let later = fixed("2026-01-07T14:00:00-07:00", "2026-01-07T15:00:00-07:00");
+    let moved = send(&t, "PATCH", &format!("{url}?date=2026-01-07&scope=one"), json!({ "time": later })).await.json();
+    assert_eq!((&moved["time"], &moved["repeat"]), (&later, &Value::Null));
+    assert_eq!(t.send("DELETE", &format!("{url}?date=2026-01-05&scope=one"), &[], None).await.status, StatusCode::NO_CONTENT);
+
+    assert_eq!(starts(&t, "Class", WEEK.0, WEEK.1).await, ["2026-01-09T09:00:00-07:00", "2026-01-07T14:00:00-07:00"]);
+    assert_eq!(starts(&t, "Class", "2026-01-11T00:00:00-07:00", "2026-01-18T00:00:00-07:00").await.len(), 3);
+
+    for (query, body, status) in [
+        ("", json!({}), StatusCode::UNPROCESSABLE_ENTITY),
+        ("?date=2026-01-09", json!({}), StatusCode::UNPROCESSABLE_ENTITY),
+        ("?date=2026-01-09&scope=one", json!({ "repeat": { "days": ["tue"] } }), StatusCode::UNPROCESSABLE_ENTITY),
+        ("?date=2026-01-09&scope=later", json!({ "repeat": { "days": ["fri"], "until": "2026-01-08" } }), StatusCode::UNPROCESSABLE_ENTITY),
+        ("?date=2026-01-07&scope=one", json!({}), StatusCode::NOT_FOUND),
+        ("?date=2026-01-08&scope=one", json!({}), StatusCode::NOT_FOUND),
+    ] {
+        assert_eq!(send(&t, "PATCH", &format!("{url}{query}"), body).await.status, status, "{query}");
+    }
+}
+
+#[tokio::test]
+async fn later_entries_change_without_the_earlier_ones() {
+    let t = TestApp::new("");
+    let url = add_class(&t, json!(["mon", "tue"])).await;
+    let both = ("2026-01-05T00:00:00-07:00", "2026-01-19T00:00:00-07:00");
+    t.send("DELETE", &format!("{url}?date=2026-01-06&scope=one"), &[], None).await;
+
+    // From the 13th on, the Tuesdays are on Thursday afternoon.
+    let time = fixed("2026-01-15T14:00:00-07:00", "2026-01-15T15:00:00-07:00");
+    let changed = send(&t, "PATCH", &format!("{url}?date=2026-01-13&scope=later"), json!({ "time": time, "title": "Lab" })).await.json();
+    assert_eq!(changed["repeat"], json!({ "days": ["mon", "thu"] }));
+    assert_eq!(starts(&t, "Class", both.0, both.1).await, ["2026-01-05T09:00:00-07:00", "2026-01-12T09:00:00-07:00"]);
+    assert_eq!(starts(&t, "Lab", both.0, both.1).await, ["2026-01-15T14:00:00-07:00"]);
+
+    // From its first entry on, the block itself changes, and can stop repeating.
+    let lab = format!("/api/blocks/{}", changed["id"].as_str().unwrap());
+    let once = send(&t, "PATCH", &format!("{lab}?date=2026-01-15&scope=later"), json!({ "repeat": { "days": [] } })).await.json();
+    assert_eq!((&once["id"], &once["repeat"]), (&changed["id"], &Value::Null));
+
+    // Deleting from the first entry on deletes the block.
+    assert_eq!(t.send("DELETE", &format!("{url}?date=2026-01-05&scope=later"), &[], None).await.status, StatusCode::NO_CONTENT);
+    assert_eq!(t.send("DELETE", &url, &[], None).await.status, StatusCode::NOT_FOUND);
+
+    // A block can start to repeat.
+    let daily = json!({ "repeat": { "days": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], "until": "2026-01-17" } });
+    send(&t, "PATCH", &lab, daily).await;
+    assert_eq!(starts(&t, "Lab", both.0, both.1).await.len(), 3);
+}
