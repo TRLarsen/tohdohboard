@@ -1,55 +1,66 @@
-//! Resolving a user-typed task id prefix to exactly one task.
+//! Resolving a user-typed id prefix to exactly one task or goal.
 //!
 //! Commands that change or remove tasks go through [`resolve_prefix`], so a
 //! short or empty prefix can never silently act on the wrong (or on every) task.
 
+use crate::display::short_id;
 use tohdohboard_types::Task;
 use anyhow::{Result, bail};
 
 /// Most candidates listed in an "ambiguous prefix" error.
 const MAX_LISTED: usize = 10;
 
-/// Finds the one task whose id starts with `prefix` (case-insensitive) and
-/// returns its id as stored. An id equal to `prefix` wins over longer ids that
-/// merely start with it.
+/// Finds the one task whose id starts with `prefix`. See [`resolve_id`].
 ///
 /// # Errors
 ///
-/// * `prefix` is empty (it would match everything);
-/// * no task matches;
-/// * several match: the error lists up to ten candidates (short id and title)
-///   so the caller can retype a longer prefix.
+/// See [`resolve_id`].
 pub fn resolve_prefix<'a>(
     tasks: impl IntoIterator<Item = &'a Task>,
     prefix: &str,
 ) -> Result<String> {
+    resolve_id("Task", tasks.into_iter().map(|t| (t.id.as_str(), t.title.as_str())), prefix)
+}
+
+/// Finds the one item, given as id and title, whose id starts with `prefix`
+/// (case-insensitive) and returns its id as stored. An id equal to `prefix`
+/// wins over longer ids that merely start with it. `what` names the kind of
+/// item in errors.
+///
+/// # Errors
+///
+/// * `prefix` is empty (it would match everything);
+/// * no item matches;
+/// * several match: the error lists up to ten candidates (short id and title)
+///   so the caller can retype a longer prefix.
+pub fn resolve_id<'a>(
+    what: &str,
+    items: impl IntoIterator<Item = (&'a str, &'a str)>,
+    prefix: &str,
+) -> Result<String> {
     if prefix.is_empty() {
-        bail!("Task ID prefix must not be empty.");
+        bail!("{what} ID prefix must not be empty.");
     }
     let needle = prefix.to_ascii_lowercase();
-    let matches: Vec<&Task> = tasks
+    let matches: Vec<_> = items
         .into_iter()
-        .filter(|t| t.id.to_ascii_lowercase().starts_with(&needle))
+        .filter(|(id, _)| id.to_ascii_lowercase().starts_with(&needle))
         .collect();
     if let [only] = matches
         .iter()
-        .filter(|t| t.id.eq_ignore_ascii_case(prefix))
+        .filter(|(id, _)| id.eq_ignore_ascii_case(prefix))
         .collect::<Vec<_>>()
         .as_slice()
     {
-        return Ok(only.id.clone());
+        return Ok(only.0.to_owned());
     }
     match matches.as_slice() {
-        [] => bail!("Task with ID starting with '{prefix}' not found."),
-        [only] => Ok(only.id.clone()),
+        [] => bail!("{what} with ID starting with '{prefix}' not found."),
+        [only] => Ok(only.0.to_owned()),
         many => {
-            let mut msg = format!(
-                "ID prefix '{prefix}' is ambiguous, it matches {} tasks:",
-                many.len()
-            );
-            for t in many.iter().take(MAX_LISTED) {
-                let short: String = t.id.chars().take(8).collect();
-                msg.push_str(&format!("\n  {short}  {}", t.title));
+            let mut msg = format!("ID prefix '{prefix}' is ambiguous, it matches {}:", many.len());
+            for (id, title) in many.iter().take(MAX_LISTED) {
+                msg.push_str(&format!("\n  {}  {title}", short_id(id)));
             }
             if many.len() > MAX_LISTED {
                 msg.push_str(&format!("\n  ... and {} more", many.len() - MAX_LISTED));

@@ -25,6 +25,10 @@
 //! tohdoh move 1a2b3c4d --status doing
 //! tohdoh add "Pay rent" --context work --due 2026-12-01
 //! tohdoh due 1a2b3c4d 2026-12-05       # or `none` to clear
+//! tohdoh goal add "Submit a paper" --by 2027-02-26
+//! tohdoh link 1a2b3c4d 5e6f7a8b        # task, goal
+//! tohdoh sprint start --focus "First draft"
+//! tohdoh sprint add 1a2b3c4d
 //! tohdoh delete 1a2b3c4d
 //! tohdoh archive done                  # archive everything in the done column
 //! tohdoh archive list
@@ -42,6 +46,7 @@
 //! * [`storage`]: loading and saving it, plus the archive, on the server.
 //! * [`resolve`]: turning an id prefix into exactly one task.
 //! * [`archive`]: the `tohdoh archive` command group.
+//! * [`goals`] and [`sprints`]: the `tohdoh goal` and `tohdoh sprint` command groups.
 //! * this module: the [`clap`] command-line definition and the command
 //!   implementations, all in [`run`].
 
@@ -49,7 +54,9 @@
 
 mod archive;
 mod display;
+mod goals;
 mod resolve;
+mod sprints;
 mod storage;
 #[cfg(test)]
 mod test_server;
@@ -59,7 +66,8 @@ use clap::{Parser, Subcommand};
 use display::{now, position_of, short_time};
 use resolve::resolve_prefix;
 use storage::{BoardChanged, Storage};
-use tohdohboard_types::{Column, Context, Task};
+use reqwest::Method;
+use tohdohboard_types::{Column, Context, SettingsChanges, Task};
 use uuid::Uuid;
 use comfy_table::{Table, Color, Cell, Attribute};
 
@@ -101,6 +109,12 @@ enum Commands {
         /// Due date as YYYY-MM-DD (optional)
         #[arg(long, value_parser = parse_due)]
         due: Option<String>,
+        /// Planned start date as YYYY-MM-DD (optional)
+        #[arg(long, value_parser = parse_due)]
+        start: Option<String>,
+        /// Id of the goal it works towards, or the beginning of it (optional)
+        #[arg(long)]
+        goal: Option<String>,
         /// Longer description (optional; stored empty if omitted)
         description: Option<String>,
     },
@@ -157,6 +171,45 @@ enum Commands {
         #[arg(value_parser = parse_due)]
         date: String,
     },
+    /// Set or clear a task's planned start date
+    ///
+    /// DATE is `YYYY-MM-DD`, or `none` to remove the start date. TASK_ID must
+    /// identify exactly one task.
+    Start {
+        /// Task id, or the beginning of it
+        task_id: String,
+        /// Start date (YYYY-MM-DD) or `none`
+        #[arg(value_parser = parse_due)]
+        date: String,
+    },
+    /// Link a task to a goal, or unlink it
+    Link {
+        /// Task id, or the beginning of it
+        task_id: String,
+        /// Goal id, or the beginning of it (see `goal list`), or `none`
+        goal_id: String,
+    },
+    /// List and change goals and visions
+    Goal {
+        /// What to do
+        #[command(subcommand)]
+        command: goals::GoalCommand,
+    },
+    /// Plan, show and end sprints
+    Sprint {
+        /// What to do
+        #[command(subcommand)]
+        command: sprints::SprintCommand,
+    },
+    /// Show or change the goal cap and the sprint length
+    Settings {
+        /// How many goals to have active at once (going over it only warns)
+        #[arg(long)]
+        goal_cap: Option<u32>,
+        /// Length of new sprints in days
+        #[arg(long)]
+        sprint_days: Option<u32>,
+    },
     /// Add a context (swimlane)
     ///
     /// The id is the name lowercased, trimmed, with spaces replaced by `-`
@@ -189,9 +242,17 @@ enum Commands {
     },
 }
 
+/// Like [`parse_due`], for dates that can't be cleared.
+fn parse_day(s: &str) -> Result<String, String> {
+    match parse_due(s)?.as_str() {
+        "none" => Err("expected a date as YYYY-MM-DD".into()),
+        day => Ok(day.into()),
+    }
+}
+
 /// Checks a due date typed by the user: a real calendar date as `YYYY-MM-DD`
-/// (kept as typed), or `none` (any case, returned as `none`). Used by both
-/// `add --due` and `due`; dates already stored on tasks are never validated.
+/// (kept as typed), or `none` (any case, returned as `none`). Used by every
+/// command that takes a date; dates already stored on tasks are never validated.
 fn parse_due(s: &str) -> Result<String, String> {
     if s.eq_ignore_ascii_case("none") {
         return Ok("none".into());
@@ -249,13 +310,18 @@ fn run(storage: &Storage, command: Commands) -> Result<()> {
     let version = version.as_deref();
 
     match command {
-        Commands::Add { title, context, status, due, description } => {
+        Commands::Add { title, context, status, due, start, goal, description } => {
             if !data.contexts.iter().any(|c| c.id == context) {
                 bail!("Context '{}' does not exist.", context);
             }
             if !data.columns.iter().any(|c| c.id == status) {
                 bail!("Column status '{}' does not exist.", status);
             }
+
+            let goal_id = match goal {
+                Some(goal) => Some(goals::resolve_goal(&storage.planning()?, &goal)?),
+                None => None,
+            };
 
             let task = Task {
                 id: Uuid::new_v4().to_string(),
@@ -266,8 +332,8 @@ fn run(storage: &Storage, command: Commands) -> Result<()> {
                 created_at: now(),
                 updated_at: now(),
                 due_date: due.filter(|d| d != "none"),
-                start_date: None,
-                goal_id: None,
+                start_date: start.filter(|d| d != "none"),
+                goal_id,
                 extra: Default::default(),
             };
 
@@ -353,6 +419,44 @@ fn run(storage: &Storage, command: Commands) -> Result<()> {
                 None => println!("Cleared due date of '{title}'"),
             }
         }
+        Commands::Start { task_id, date } => {
+            let id = resolve_prefix(&data.tasks, &task_id)?;
+            let task = data.tasks.iter_mut().find(|t| t.id == id).expect("resolved id exists");
+            task.start_date = Some(date).filter(|d| d != "none");
+            task.updated_at = now();
+            let (title, start) = (task.title.clone(), task.start_date.clone());
+            storage.save(&data, version)?;
+            match start {
+                Some(d) => println!("Task '{title}' starts {d}"),
+                None => println!("Cleared start date of '{title}'"),
+            }
+        }
+        Commands::Link { task_id, goal_id } => {
+            let id = resolve_prefix(&data.tasks, &task_id)?;
+            let goal = match goal_id.as_str() {
+                "none" => None,
+                prefix => Some(goals::resolve_goal(&storage.planning()?, prefix)?),
+            };
+            let task = data.tasks.iter_mut().find(|t| t.id == id).expect("resolved id exists");
+            task.goal_id = goal;
+            task.updated_at = now();
+            let message = if task.goal_id.is_some() { "Linked" } else { "Unlinked" };
+            let title = task.title.clone();
+            storage.save(&data, version)?;
+            println!("{message} task '{title}'");
+        }
+        Commands::Goal { command } => goals::run(storage, command)?,
+        Commands::Sprint { command } => sprints::run(storage, &data, command)?,
+        Commands::Settings { goal_cap, sprint_days } => {
+            let planning = if goal_cap.is_some() || sprint_days.is_some() {
+                let changes = SettingsChanges { goal_cap, sprint_days };
+                storage.change_planning(Method::PATCH, "planning/settings", &changes)?
+            } else {
+                storage.planning()?
+            };
+            println!("Goal cap: {}", planning.settings.goal_cap);
+            println!("Sprint length: {} days", planning.settings.sprint_days);
+        }
         Commands::Delete { task_id } => {
             let id = resolve_prefix(&data.tasks, &task_id)?;
             data.tasks.retain(|t| t.id != id);
@@ -424,6 +528,8 @@ mod tests {
             context: "work".into(),
             status: "todo".into(),
             due: None,
+            start: None,
+            goal: None,
             description: None,
         }
     }
