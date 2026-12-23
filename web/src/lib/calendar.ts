@@ -61,12 +61,6 @@ export const weekdayName = (day: Weekday, length: 'long' | 'short') =>
 export const isBackdrop = ({ taskId, time }: TimeBlock) =>
   !taskId && time.kind === 'fixed' && Date.parse(time.end) - Date.parse(time.start) >= 4 * HOUR;
 
-/** The long entry that is going on when `time` starts, if any. */
-export const backdropAt = (blocks: TimeBlock[], time: BlockTime) => time.kind === 'fixed'
-  ? blocks.find(b => isBackdrop(b) && b.time.kind === 'fixed'
-      && Date.parse(b.time.start) <= Date.parse(time.start) && Date.parse(time.start) < Date.parse(b.time.end))
-  : undefined;
-
 export const dayPartNames: Record<DayPart, string> = {
   any: 'Any time',
   morning: 'Morning',

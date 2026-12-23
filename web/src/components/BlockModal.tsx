@@ -17,9 +17,6 @@ interface BlockModalProps {
   tasks: Task[];
   /** The task of `block`, unless it is gone. */
   task?: Task;
-  /** A long entry at the suggested time, such as "Work". Its title may be covered, so it can be opened from here. */
-  within?: TimeBlock;
-  onOpenBlock?: (block: TimeBlock) => void;
   onOpenTask: (task: Task) => void;
   onClose: () => void;
 }
@@ -33,7 +30,7 @@ function soon(): { start: Date; end: Date } {
   return { start, end: new Date(start.getTime() + HOUR) };
 }
 
-export const BlockModal: React.FC<BlockModalProps> = ({ block, suggested, taskId = '', tasks, task, within, onOpenBlock, onOpenTask, onClose }) => {
+export const BlockModal: React.FC<BlockModalProps> = ({ block, suggested, taskId = '', tasks, task, onOpenTask, onClose }) => {
   const { add, change, remove } = useCalendar();
   const [initial] = useState(() => {
     const time = block?.time ?? suggested;
@@ -48,6 +45,7 @@ export const BlockModal: React.FC<BlockModalProps> = ({ block, suggested, taskId
   });
   const [chosenTask, setChosenTask] = useState(taskId);
   const [title, setTitle] = useState(block?.title ?? '');
+  const [note, setNote] = useState(block?.note ?? '');
   const [kind, setKind] = useState(initial.kind);
   const [date, setDate] = useState(initial.date);
   const [start, setStart] = useState(initial.start);
@@ -71,9 +69,9 @@ export const BlockModal: React.FC<BlockModalProps> = ({ block, suggested, taskId
       ? { repeat: { days: repeats ? days : [], ...(until && { until }) } }
       : {};
     if (block) {
-      change(block, { time, ...repeat, ...(!isForTask && { title }) }, scope);
+      change(block, { time, ...repeat, ...(isForTask ? { note } : { title }) }, scope);
     } else {
-      add({ ...(isForTask ? { taskId: chosenTask } : { title }), time, ...repeat });
+      add({ ...(isForTask ? { taskId: chosenTask, note } : { title }), time, ...repeat });
     }
     onClose();
   };
@@ -88,6 +86,11 @@ export const BlockModal: React.FC<BlockModalProps> = ({ block, suggested, taskId
               <option value="">Something that isn&apos;t a task</option>
               {tasks.map(t => <option key={t.id} value={t.id}>{t.title}</option>)}
             </select>
+          </Field>
+        )}
+        {isForTask && (
+          <Field label="What to do (optional)">
+            <input value={note} onChange={e => setNote(e.target.value)} placeholder="Such as: write the introduction" className={inputClass} />
           </Field>
         )}
         {!isForTask && (
@@ -170,11 +173,6 @@ export const BlockModal: React.FC<BlockModalProps> = ({ block, suggested, taskId
           {task && (
             <button type="button" onClick={() => { onClose(); onOpenTask(task); }} className={secondaryButtonClass}>
               Open task
-            </button>
-          )}
-          {within && onOpenBlock && (
-            <button type="button" onClick={() => onOpenBlock(within)} className={`${secondaryButtonClass} max-w-full truncate`}>
-              Change “{within.title}” instead
             </button>
           )}
           <button type="submit" disabled={(kind === 'fixed' && start === end) || (canSetRepeat && repeats && days.length === 0)} className={`${primaryButtonClass} ml-auto`}>
