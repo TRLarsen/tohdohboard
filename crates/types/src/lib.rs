@@ -21,6 +21,10 @@
 
 #![warn(missing_docs)]
 
+mod planning;
+
+pub use planning::*;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Number, Value};
 
@@ -52,6 +56,14 @@ pub struct Task {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub due_date: Option<String>,
+    /// Optional day the task is planned to start, stored like `dueDate`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub start_date: Option<String>,
+    /// Id of the `Goal` the task works towards. The goal may no longer exist.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub goal_id: Option<String>,
     /// Fields this version does not know about, kept verbatim.
     #[serde(flatten)]
     #[cfg_attr(test, ts(skip))]
@@ -265,6 +277,26 @@ mod tests {
             declare::<TaskIds>(&cfg),
             declare::<ArchivedCount>(&cfg),
             declare::<RestoredCount>(&cfg),
+            declare::<GoalKind>(&cfg),
+            declare::<GoalState>(&cfg),
+            declare::<ProgressEntry>(&cfg),
+            declare::<Goal>(&cfg),
+            declare::<SprintOutcome>(&cfg),
+            declare::<SprintTask>(&cfg),
+            declare::<Sprint>(&cfg),
+            declare::<PlanningSettings>(&cfg),
+            declare::<ProgressBy>(&cfg),
+            declare::<Progress>(&cfg),
+            declare::<GoalStatus>(&cfg),
+            declare::<OpenSprint>(&cfg),
+            declare::<PlanningData>(&cfg),
+            declare::<GoalChanges>(&cfg),
+            declare::<NewProgress>(&cfg),
+            declare::<NewSprint>(&cfg),
+            declare::<SprintChanges>(&cfg),
+            declare::<SprintDecision>(&cfg),
+            declare::<EndSprint>(&cfg),
+            declare::<SettingsChanges>(&cfg),
         ]
         .concat();
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../web/src/types/index.ts");

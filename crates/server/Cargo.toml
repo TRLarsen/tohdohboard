@@ -14,6 +14,7 @@ dirs = "5.0"
 anyhow = "1.0"
 toml = { version = "0.8", default-features = false, features = ["parse"] }
 chrono = { version = "0.4", default-features = false, features = ["std", "now"] }
+uuid = { version = "1.10", features = ["v4"] }
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

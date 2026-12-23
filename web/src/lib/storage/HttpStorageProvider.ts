@@ -1,4 +1,5 @@
 import type { ArchivedTask, TohdohBoardData } from '@/types';
+import { apiBase } from './apiBase';
 
 /** The stored board has changed since it was loaded, so the save was refused. */
 export class BoardChangedError extends Error {
@@ -14,16 +15,8 @@ export class HttpStorageProvider {
   // servers that don't send versions; saves then overwrite unconditionally.
   private version: string | null = null;
 
-  private getApiBase(): string {
-    // `npm run dev` serves the app on its own port. The built app comes from the server itself.
-    if (process.env.NODE_ENV === 'development') {
-      return `http://${window.location.hostname}:3001/api`;
-    }
-    return '/api';
-  }
-
   private getApiUrl(): string {
-    return `${this.getApiBase()}/data`;
+    return `${apiBase()}/data`;
   }
 
   async getData(): Promise<TohdohBoardData> {
@@ -59,7 +52,7 @@ export class HttpStorageProvider {
 
   /** Archived tasks, newest first. */
   async getArchive(): Promise<ArchivedTask[]> {
-    const response = await fetch(`${this.getApiBase()}/archive`, { cache: 'no-store' });
+    const response = await fetch(`${apiBase()}/archive`, { cache: 'no-store' });
     if (!response.ok) {
       throw new Error(`Failed to fetch archive: ${response.statusText}`);
     }
@@ -77,7 +70,7 @@ export class HttpStorageProvider {
   }
 
   private async postTaskIds(path: string, taskIds: string[]): Promise<void> {
-    const response = await fetch(`${this.getApiBase()}${path}`, {
+    const response = await fetch(`${apiBase()}${path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ taskIds }),

@@ -266,6 +266,8 @@ fn run(storage: &Storage, command: Commands) -> Result<()> {
                 created_at: now(),
                 updated_at: now(),
                 due_date: due.filter(|d| d != "none"),
+                start_date: None,
+                goal_id: None,
                 extra: Default::default(),
             };
 

@@ -21,7 +21,8 @@ import {
   sortableKeyboardCoordinates,
 } from '@dnd-kit/sortable';
 import { useStore } from '@/store/useStore';
-import { withDueDate } from '@/lib/board';
+import { usePlanning } from '@/store/usePlanning';
+import { withFields, type TaskFields } from '@/lib/board';
 import { Swimlane } from './Swimlane';
 import { Task, Context, Column as ColumnType } from '@/types';
 import { TaskCard } from './TaskCard';
@@ -30,6 +31,7 @@ import { ContextModal } from './ContextModal';
 import { ColumnModal } from './ColumnModal';
 import { SaveNotice } from './SaveNotice';
 import { ArchiveModal } from './ArchiveModal';
+import { PlanningPanel } from './PlanningPanel';
 import { Plus, LayoutGrid, Settings, X, Columns, Archive } from 'lucide-react';
 
 export const Board: React.FC = () => {
@@ -55,8 +57,10 @@ export const Board: React.FC = () => {
     archiveTasks,
     setArchiveOpen,
     editMode,
-    setEditMode
+    setEditMode,
+    serverChanges
   } = useStore();
+  const { planning, sprintOnly, load: loadPlanning, setInSprint } = usePlanning();
 
   const [activeTask, setActiveTask] = useState<Task | null>(null);
   const [activeSwimlane, setActiveSwimlane] = useState<Context | null>(null);
@@ -86,11 +90,18 @@ export const Board: React.FC = () => {
     loadData();
   }, [loadData]);
 
+  // The server works out progress from the tasks, so ask again whenever its board has changed.
+  useEffect(() => {
+    loadPlanning();
+  }, [loadPlanning, serverChanges]);
+
   // Show changes from other devices when the user comes back. Switching tabs changes the
   // visibility, switching windows only the focus.
   useEffect(() => {
     const onReturn = () => {
-      if (document.visibilityState === 'visible') refresh();
+      if (document.visibilityState !== 'visible') return;
+      refresh();
+      loadPlanning();
     };
     document.addEventListener('visibilitychange', onReturn);
     window.addEventListener('focus', onReturn);
@@ -98,7 +109,7 @@ export const Board: React.FC = () => {
       document.removeEventListener('visibilitychange', onReturn);
       window.removeEventListener('focus', onReturn);
     };
-  }, [refresh]);
+  }, [refresh, loadPlanning]);
 
   if (loading) {
     return (
@@ -107,6 +118,9 @@ export const Board: React.FC = () => {
       </div>
     );
   }
+
+  const sprintTaskIds = sprintOnly && planning?.sprint && new Set(planning.sprint.tasks.map(t => t.taskId));
+  const visibleTasks = sprintTaskIds ? tasks.filter(t => sprintTaskIds.has(t.id)) : tasks;
 
   const handleDragStart = (event: DragStartEvent) => {
     const { active } = event;
@@ -183,12 +197,16 @@ export const Board: React.FC = () => {
     setIsTaskModalOpen(true);
   };
 
-  const handleSaveTask = (title: string, description: string, status: string, contextId: string, dueDate?: string) => {
+  const handleSaveTask = (fields: TaskFields, inSprint: boolean) => {
+    const isInSprint = (id: string) => !!planning?.sprint?.tasks.some(t => t.taskId === id);
+    let id: string;
     if (selectedTask) {
-      updateTask(withDueDate({ ...selectedTask, title, description, status, contextId }, dueDate), selectedTask);
+      id = selectedTask.id;
+      updateTask(withFields(selectedTask, fields), selectedTask);
     } else {
-      addTask(title, description, status, contextId, dueDate);
+      id = addTask(fields);
     }
+    if (inSprint !== isInSprint(id)) setInSprint(id, inSprint);
   };
 
   const handleManageContext = (context: Context) => {
@@ -273,6 +291,8 @@ export const Board: React.FC = () => {
         </div>
       </header>
 
+      {!editMode && <PlanningPanel />}
+
       <DndContext
         sensors={sensors}
         collisionDetection={closestCorners}
@@ -288,7 +308,7 @@ export const Board: React.FC = () => {
                   key={context.id}
                   context={context}
                   columns={columns}
-                  tasks={tasks}
+                  tasks={visibleTasks}
                   onAddTask={handleAddTask}
                   onTaskClick={handleTaskClick}
                   onManageContext={handleManageContext}

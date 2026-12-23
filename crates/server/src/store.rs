@@ -1,4 +1,5 @@
-//! On-disk storage of boards: `data.json` and `archive.json` in one directory.
+//! On-disk storage of boards: `data.json`, `archive.json`, `planning.json` and
+//! `moves.jsonl` in one directory.
 //!
 //! Writes are atomic (temporary file, `fsync`, rename), so a crash never leaves
 //! a half-written file behind. All access to one board directory is serialized
@@ -7,18 +8,27 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::io::{ErrorKind, Write};
+use std::io::{ErrorKind, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Context as _, Result};
+use chrono::Utc;
 use serde_json::{Value, json};
 use tohdohboard_types::{Column, Context, TohdohBoardData};
+
+use crate::archive::timestamp;
+use crate::moves;
+use crate::planning::{FORMAT_VERSION, Planning};
 
 /// File name of the board document.
 pub const DATA_FILE: &str = "data.json";
 /// File name of the archive.
 pub const ARCHIVE_FILE: &str = "archive.json";
+/// File name of the goals, sprints and their settings.
+pub const PLANNING_FILE: &str = "planning.json";
+/// File name of the history of task moves ([`moves`]).
+pub const MOVES_FILE: &str = "moves.jsonl";
 
 /// The board served when no `data.json` exists yet: no tasks, the contexts
 /// `work`, `school` and `projects`, and the columns `todo`, `doing` and `done`.
@@ -117,13 +127,57 @@ impl BoardFiles<'_> {
         Ok(read_json(&self.dir.join(DATA_FILE))?.unwrap_or_else(default_board))
     }
 
-    /// Atomically replaces `data.json`.
+    /// Atomically replaces `data.json`, and adds the tasks that moved to
+    /// `moves.jsonl`.
+    ///
+    /// The history is less important than the board, so problems with it are
+    /// logged but don't fail the save.
     ///
     /// # Errors
     ///
     /// Fails if the directory cannot be created or the file cannot be written.
     pub fn write_board(&self, board: &Value) -> Result<()> {
-        write_json(self.dir, DATA_FILE, board)
+        // Unreadable if the file is damaged and being replaced.
+        let before = self.read_board();
+        write_json(self.dir, DATA_FILE, board)?;
+        let recorded = before.and_then(|before| {
+            let lines = moves::between(&before, board, &timestamp(Utc::now()));
+            append_lines(&self.dir.join(MOVES_FILE), &lines)
+        });
+        if let Err(e) = recorded {
+            eprintln!("error: could not record task moves: {e:#}");
+        }
+        Ok(())
+    }
+
+    /// Reads `planning.json`; no file means no goals and sprints.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the file exists but cannot be read, is damaged, or was written
+    /// by a newer server.
+    pub fn read_planning(&self) -> Result<Planning> {
+        let path = self.dir.join(PLANNING_FILE);
+        let Some(doc) = read_json(&path)? else {
+            return Ok(Planning::default());
+        };
+        let planning: Planning = serde_json::from_value(doc)
+            .with_context(|| format!("{} is damaged", path.display()))?;
+        anyhow::ensure!(
+            planning.format_version <= FORMAT_VERSION,
+            "{} was written by a newer server",
+            path.display()
+        );
+        Ok(planning)
+    }
+
+    /// Atomically replaces `planning.json`.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the directory cannot be created or the file cannot be written.
+    pub fn write_planning(&self, planning: &Planning) -> Result<()> {
+        write_json(self.dir, PLANNING_FILE, &serde_json::to_value(planning)?)
     }
 
     /// Reads the archived tasks from `archive.json` (`{ "tasks": [...] }`);
@@ -167,6 +221,34 @@ fn read_json(path: &Path) -> Result<Option<Value>> {
     serde_json::from_str(&text)
         .map(Some)
         .with_context(|| format!("{} is not valid JSON", path.display()))
+}
+
+/// Appends one line of JSON per value. Starts on a new line even if a crash cut
+/// off the last one.
+fn append_lines(path: &Path, values: &[Value]) -> Result<()> {
+    if values.is_empty() {
+        return Ok(());
+    }
+    let mut options = fs::OpenOptions::new();
+    options.read(true).append(true).create(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut file = options.open(path)?;
+    let mut text = String::new();
+    if file.metadata()?.len() > 0 {
+        let mut last = [0];
+        file.seek(SeekFrom::End(-1))?;
+        file.read_exact(&mut last)?;
+        if last != *b"\n" {
+            text.push('\n');
+        }
+    }
+    for value in values {
+        text.push_str(&format!("{value}\n"));
+    }
+    file.write_all(text.as_bytes())?;
+    file.sync_all()?;
+    Ok(())
 }
 
 /// Writes pretty-printed JSON to `dir/name` via a temporary file and rename.
@@ -234,6 +316,9 @@ mod tests {
         let files = BoardFiles { dir: dir.path() };
         fs::write(dir.path().join(DATA_FILE), "{ \"tasks\": [").unwrap();
         assert!(files.read_board().is_err());
+        // Replacing it still works.
+        files.write_board(&default_board()).unwrap();
+        assert!(files.read_board().is_ok());
         fs::write(dir.path().join(ARCHIVE_FILE), "[]").unwrap();
         assert!(files.read_archive().is_err());
     }
@@ -253,7 +338,28 @@ mod tests {
             .map(|e| e.unwrap().file_name())
             .collect();
         names.sort();
-        assert_eq!(names, [ARCHIVE_FILE, DATA_FILE]);
+        assert_eq!(names, [ARCHIVE_FILE, DATA_FILE, MOVES_FILE]);
+    }
+
+    #[test]
+    fn a_newer_or_damaged_planning_file_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let files = BoardFiles { dir: dir.path() };
+        assert!(files.read_planning().unwrap().goals.is_empty());
+        for text in ["{ \"formatVersion\": 2 }", "{}", "[]"] {
+            fs::write(dir.path().join(PLANNING_FILE), text).unwrap();
+            assert!(files.read_planning().is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_cut_off_history_line_does_not_spoil_the_next() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(MOVES_FILE);
+        fs::write(&path, "{\"at").unwrap();
+        append_lines(&path, &[json!(1), json!(2)]).unwrap();
+        append_lines(&path, &[json!(3)]).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "{\"at\n1\n2\n3\n");
     }
 
     #[test]

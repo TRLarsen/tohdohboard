@@ -1,21 +1,25 @@
 //! HTTP handlers and the [`router`] that wires them up.
 
-use axum::extract::{FromRequestParts, Request, State};
+use axum::extract::{FromRequestParts, Path, Request, State};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{any, get, post};
+use axum::routing::{any, delete, get, patch, post};
 use axum::{Json, Router};
 use chrono::Utc;
 use serde_json::{Value, json};
-use tohdohboard_types::{ArchivedCount, RestoredCount, TaskIds};
+use tohdohboard_types::{
+    ArchivedCount, EndSprint, GoalChanges, NewProgress, NewSprint, PlanningData, RestoredCount,
+    SettingsChanges, SprintChanges, TaskIds,
+};
 use tower_http::cors::{Any, CorsLayer};
 use tower_http::services::{ServeDir, ServeFile};
 
 use crate::AppState;
 use crate::archive;
-use crate::store::Board;
+use crate::planning::{self, Planning, Refusal, Tasks};
+use crate::store::{Board, BoardFiles};
 use crate::version;
 
 /// Builds the application: the API with CORS and request logging, plus the web
@@ -23,7 +27,13 @@ use crate::version;
 pub fn router(state: AppState) -> Router {
     let cors = CorsLayer::new()
         .allow_origin(Any)
-        .allow_methods([Method::GET, Method::PUT, Method::POST])
+        .allow_methods([
+            Method::GET,
+            Method::PUT,
+            Method::POST,
+            Method::PATCH,
+            Method::DELETE,
+        ])
         .allow_headers(Any)
         .expose_headers([header::ETAG]);
     let web_dir = state.config.web_dir.clone();
@@ -31,6 +41,17 @@ pub fn router(state: AppState) -> Router {
         .route("/api/data", get(get_data).put(put_data))
         .route("/api/archive", get(get_archive).post(post_archive))
         .route("/api/archive/restore", post(post_restore))
+        .route("/api/planning", get(get_planning))
+        .route("/api/planning/settings", patch(patch_settings))
+        .route("/api/goals", post(post_goal))
+        .route("/api/goals/:id", patch(patch_goal).delete(delete_goal))
+        .route("/api/goals/:id/log", post(post_progress))
+        .route("/api/goals/:id/log/:entry", delete(delete_progress))
+        .route("/api/sprints", post(post_sprint))
+        .route("/api/sprints/:id", patch(patch_sprint))
+        .route("/api/sprints/:id/tasks", post(post_sprint_tasks))
+        .route("/api/sprints/:id/tasks/remove", post(post_sprint_tasks_remove))
+        .route("/api/sprints/:id/end", post(post_sprint_end))
         // Keeps mistyped API paths from being answered by the web app.
         .route("/api/*path", any(|| async { StatusCode::NOT_FOUND }))
         .layer(cors)
@@ -80,7 +101,8 @@ async fn log_request(req: Request, next: Next) -> Response {
     res
 }
 
-/// An internal error, answered with `500` and logged to stderr.
+/// An error. A [`Refusal`] is answered with its text and `404` or `422`; anything
+/// else is an internal error, answered with `500` and logged to stderr.
 #[derive(Debug)]
 pub struct AppError(anyhow::Error);
 
@@ -92,6 +114,13 @@ impl<E: Into<anyhow::Error>> From<E> for AppError {
 
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
+        if let Some(refusal) = self.0.downcast_ref::<Refusal>() {
+            let status = match refusal {
+                Refusal::NotFound(_) => StatusCode::NOT_FOUND,
+                Refusal::Invalid(_) => StatusCode::UNPROCESSABLE_ENTITY,
+            };
+            return (status, format!("{refusal}\n")).into_response();
+        }
         eprintln!("error: {:#}", self.0);
         (StatusCode::INTERNAL_SERVER_ERROR, "internal error\n").into_response()
     }
@@ -231,4 +260,185 @@ async fn post_restore(
         })
         .await?;
     Ok(Json(RestoredCount { restored: count }))
+}
+
+/// Runs `change` on the planning document and saves it. Every planning action
+/// answers with the whole new overview, so clients never work out effects
+/// themselves.
+async fn change_planning<F>(
+    state: AppState,
+    board: Board,
+    change: F,
+) -> Result<Json<PlanningData>, AppError>
+where
+    F: FnOnce(&mut Planning, &Tasks) -> Result<(), Refusal> + Send + 'static,
+{
+    let done_column = state.config.archive.done_column.clone();
+    let data = board
+        .with_files(move |files| {
+            let mut planning = files.read_planning()?;
+            let tasks = read_tasks(files, &done_column)?;
+            change(&mut planning, &tasks)?;
+            files.write_planning(&planning)?;
+            Ok(planning::overview(&planning, &tasks))
+        })
+        .await?;
+    Ok(Json(data))
+}
+
+/// What planning needs to know about the stored tasks.
+fn read_tasks(files: &BoardFiles, done_column: &str) -> anyhow::Result<Tasks> {
+    Ok(Tasks::new(&files.read_board()?, &files.read_archive()?, done_column))
+}
+
+/// `GET /api/planning`: goals with their progress, sprints and settings.
+async fn get_planning(
+    State(state): State<AppState>,
+    board: Board,
+) -> Result<Json<PlanningData>, AppError> {
+    let done_column = state.config.archive.done_column.clone();
+    let data = board
+        .with_files(move |files| {
+            let tasks = read_tasks(files, &done_column)?;
+            Ok(planning::overview(&files.read_planning()?, &tasks))
+        })
+        .await?;
+    Ok(Json(data))
+}
+
+/// `PATCH /api/planning/settings`: changes the goal cap or the sprint length.
+async fn patch_settings(
+    State(state): State<AppState>,
+    board: Board,
+    Json(body): Json<SettingsChanges>,
+) -> Result<Json<PlanningData>, AppError> {
+    change_planning(state, board, |p, _| planning::change_settings(p, body)).await
+}
+
+/// `POST /api/goals`: creates a vision, a goal or a smaller goal.
+async fn post_goal(
+    State(state): State<AppState>,
+    board: Board,
+    Json(body): Json<GoalChanges>,
+) -> Result<Json<PlanningData>, AppError> {
+    change_planning(state, board, |p, _| planning::add_goal(p, body, Utc::now())).await
+}
+
+/// `PATCH /api/goals/{id}`: changes the given fields of a goal.
+async fn patch_goal(
+    State(state): State<AppState>,
+    board: Board,
+    Path(id): Path<String>,
+    Json(body): Json<GoalChanges>,
+) -> Result<Json<PlanningData>, AppError> {
+    change_planning(state, board, move |p, _| planning::change_goal(p, &id, body, Utc::now())).await
+}
+
+/// `DELETE /api/goals/{id}`: deletes a goal that has no smaller goals.
+async fn delete_goal(
+    State(state): State<AppState>,
+    board: Board,
+    Path(id): Path<String>,
+) -> Result<Json<PlanningData>, AppError> {
+    change_planning(state, board, move |p, _| planning::delete_goal(p, &id)).await
+}
+
+/// `POST /api/goals/{id}/log`: logs progress.
+async fn post_progress(
+    State(state): State<AppState>,
+    board: Board,
+    Path(id): Path<String>,
+    Json(body): Json<NewProgress>,
+) -> Result<Json<PlanningData>, AppError> {
+    change_planning(state, board, move |p, _| planning::log_progress(p, &id, body, Utc::now())).await
+}
+
+/// `DELETE /api/goals/{id}/log/{entry}`: removes a log entry.
+async fn delete_progress(
+    State(state): State<AppState>,
+    board: Board,
+    Path((id, entry)): Path<(String, String)>,
+) -> Result<Json<PlanningData>, AppError> {
+    change_planning(state, board, move |p, _| {
+        planning::delete_progress(p, &id, &entry, Utc::now())
+    })
+    .await
+}
+
+/// `POST /api/sprints`: starts a sprint, if none is open.
+async fn post_sprint(
+    State(state): State<AppState>,
+    board: Board,
+    Json(body): Json<NewSprint>,
+) -> Result<Json<PlanningData>, AppError> {
+    change_planning(state, board, |p, _| planning::start_sprint(p, body)).await
+}
+
+/// `PATCH /api/sprints/{id}`: changes the open sprint's dates or focus.
+async fn patch_sprint(
+    State(state): State<AppState>,
+    board: Board,
+    Path(id): Path<String>,
+    Json(body): Json<SprintChanges>,
+) -> Result<Json<PlanningData>, AppError> {
+    change_planning(state, board, move |p, _| planning::change_sprint(p, &id, body)).await
+}
+
+/// `POST /api/sprints/{id}/tasks`: puts tasks into the open sprint.
+async fn post_sprint_tasks(
+    State(state): State<AppState>,
+    board: Board,
+    Path(id): Path<String>,
+    Json(body): Json<TaskIds>,
+) -> Result<Json<PlanningData>, AppError> {
+    change_planning(state, board, move |p, tasks| {
+        planning::add_to_sprint(p, &id, &body.task_ids, tasks, Utc::now())
+    })
+    .await
+}
+
+/// `POST /api/sprints/{id}/tasks/remove`: takes tasks out of the open sprint.
+async fn post_sprint_tasks_remove(
+    State(state): State<AppState>,
+    board: Board,
+    Path(id): Path<String>,
+    Json(body): Json<TaskIds>,
+) -> Result<Json<PlanningData>, AppError> {
+    change_planning(state, board, move |p, _| {
+        planning::remove_from_sprint(p, &id, &body.task_ids)
+    })
+    .await
+}
+
+/// `POST /api/sprints/{id}/end`: ends the open sprint, archives the tasks that
+/// were given up, and starts the next sprint if asked to.
+///
+/// The board may change, so clients have to load it again.
+async fn post_sprint_end(
+    State(state): State<AppState>,
+    board: Board,
+    Path(id): Path<String>,
+    Json(body): Json<EndSprint>,
+) -> Result<Json<PlanningData>, AppError> {
+    let done_column = state.config.archive.done_column.clone();
+    let data = board
+        .with_files(move |files| {
+            let now = Utc::now();
+            let mut planning = files.read_planning()?;
+            let mut doc = files.read_board()?;
+            let mut archived = files.read_archive()?;
+            let tasks = Tasks::new(&doc, &archived, &done_column);
+            let dropped = planning::end_sprint(&mut planning, &id, body, &tasks, now)?;
+            // The sprint last: if we crash in between, it is still open, and
+            // ending it again finds the archived tasks already dropped.
+            if archive::archive_tasks(&mut doc, &mut archived, &dropped, now) > 0 {
+                files.write_archive(&archived)?;
+                files.write_board(&doc)?;
+            }
+            files.write_planning(&planning)?;
+            let tasks = Tasks::new(&doc, &archived, &done_column);
+            Ok(planning::overview(&planning, &tasks))
+        })
+        .await?;
+    Ok(Json(data))
 }

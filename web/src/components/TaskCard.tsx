@@ -4,9 +4,10 @@ import React from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { Task } from '@/types';
-import { MoreVertical, Clock, CalendarDays } from 'lucide-react';
+import { MoreVertical, Clock, CalendarDays, Target, IterationCw } from 'lucide-react';
 import { doneColumnId, formatDueDate, localToday } from '@/lib/board';
 import { useStore } from '@/store/useStore';
+import { usePlanning } from '@/store/usePlanning';
 
 interface TaskCardProps {
   task: Task;
@@ -17,6 +18,11 @@ export const TaskCard: React.FC<TaskCardProps> = ({ task, onClick }) => {
   const { editMode, columns } = useStore();
   // Both sides are local "YYYY-MM-DD" strings, so string order is date order (no UTC shift).
   const overdue = !!task.dueDate && task.dueDate < localToday() && task.status !== doneColumnId(columns);
+  const { planning, setInSprint } = usePlanning();
+  const goal = task.goalId ? planning?.goals.find(g => g.id === task.goalId) : undefined;
+  const sprint = planning?.sprint;
+  const inSprint = !!sprint?.tasks.some(t => t.taskId === task.id);
+  const carried = sprint?.carried[task.id];
   const {
     attributes,
     listeners,
@@ -61,9 +67,40 @@ export const TaskCard: React.FC<TaskCardProps> = ({ task, onClick }) => {
         <p className="mt-1 text-xs text-neutral-400 line-clamp-2">{task.description}</p>
       )}
       
+      {goal && (
+        <p title={`Goal: ${goal.title}`} className="mt-2 flex items-center gap-1 text-[10px] font-medium text-emerald-400">
+          <Target size={10} className="shrink-0" />
+          <span className="truncate">{goal.title}</span>
+        </p>
+      )}
+
       <div className="mt-3 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <div className="h-1.5 w-1.5 rounded-full bg-blue-500" />
+        <div className="flex flex-wrap items-center gap-2">
+          {sprint ? (
+            <button
+              type="button"
+              aria-pressed={inSprint}
+              title={inSprint ? 'In this sprint. Click to take it out.' : 'Add to this sprint'}
+              aria-label={`${task.title}: in this sprint`}
+              disabled={editMode}
+              // The card opens on a click and is picked up with the keyboard.
+              onKeyDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                setInSprint(task.id, !inSprint);
+              }}
+              className={`p-1.5 -m-1 rounded transition-colors ${inSprint ? 'text-blue-400 hover:text-blue-300' : 'text-neutral-600 hover:text-neutral-300'}`}
+            >
+              <IterationCw size={14} />
+            </button>
+          ) : (
+            <div className="h-1.5 w-1.5 rounded-full bg-blue-500" />
+          )}
+          {!!carried && (
+            <span title={`Carried over from ${carried} earlier ${carried === 1 ? 'sprint' : 'sprints'}`} className="px-1.5 py-0.5 rounded border border-amber-800 bg-amber-950/60 text-[10px] font-medium text-amber-300 whitespace-nowrap">
+              Carried {carried}×
+            </span>
+          )}
           {task.dueDate && (
             <span
               title={`Due ${task.dueDate}${overdue ? ' (overdue)' : ''}`}
