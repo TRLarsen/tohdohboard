@@ -61,7 +61,7 @@ export const PlanningPanel: React.FC = () => {
               {showClosed ? 'Hide' : 'Show'} later and closed ({others.length})
             </button>
           )}
-          <button onClick={() => setDialog({ name: 'settings' })} aria-label="Goal and sprint settings" title="Settings" className={`${smallButtonClass} ml-auto`}>
+          <button onClick={() => setDialog({ name: 'settings' })} aria-label="Planning settings" title="Settings" className={`${smallButtonClass} ml-auto`}>
             <SlidersHorizontal size={14} />
           </button>
         </div>

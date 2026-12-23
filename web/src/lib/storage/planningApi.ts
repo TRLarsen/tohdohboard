@@ -1,23 +1,7 @@
 import type { EndSprint, GoalChanges, NewProgress, NewSprint, PlanningData, SettingsChanges, SprintChanges } from '@/types';
-import { apiBase } from './apiBase';
+import { request as send } from './request';
 
-/** The server turned a request down. The message is meant for the user. */
-export class RefusedError extends Error {}
-
-async function request(method: string, path: string, body?: object): Promise<PlanningData> {
-  const response = await fetch(`${apiBase()}${path}`, {
-    method,
-    cache: 'no-store',
-    ...(body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
-  });
-  if (response.status === 404 || response.status === 422) {
-    throw new RefusedError((await response.text()).trim());
-  }
-  if (!response.ok) {
-    throw new Error(`${method} ${path} failed: ${response.statusText}`);
-  }
-  return response.json();
-}
+const request = send<PlanningData>;
 
 const goal = (id: string) => `/goals/${encodeURIComponent(id)}`;
 const sprint = (id: string) => `/sprints/${encodeURIComponent(id)}`;

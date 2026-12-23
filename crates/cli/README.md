@@ -70,7 +70,7 @@ Contexts and columns are referred to by their **id** (e.g. `work`, `todo`), not 
   `tohdoh sprint end --carry <TASK_ID_PREFIX>... --backlog <TASK_ID_PREFIX>... --drop <TASK_ID_PREFIX>... --next 2027-01-05`.
   Dropped tasks move to the archive.
 * **Goal cap and sprint length**:
-  `tohdoh settings`, `tohdoh settings --goal-cap 3 --sprint-days 14`
+  `tohdoh settings`, `tohdoh settings --goal-cap 3 --sprint-days 14 --day-hours 6`
 * **Move a task**:
   `tohdoh move <TASK_ID_PREFIX> --status done --context projects`
 * **Delete a task**:
