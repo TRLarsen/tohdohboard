@@ -16,6 +16,14 @@
 //! * `GET /api/archive` returns `{ "tasks": [...] }`, newest archived first.
 //! * `POST /api/archive` and `POST /api/archive/restore` take
 //!   `{ "taskIds": [...] }` and move those tasks into or out of the archive.
+//! * `GET /api/planning` returns goals with their progress, sprints and
+//!   settings. Each change to them is an action of its own, and answers with
+//!   the same document: `PATCH /api/planning/settings`; `POST /api/goals`,
+//!   `PATCH` and `DELETE /api/goals/{id}`, `POST /api/goals/{id}/log`,
+//!   `DELETE /api/goals/{id}/log/{entry}`; `POST /api/sprints`,
+//!   `PATCH /api/sprints/{id}`, `POST /api/sprints/{id}/tasks`,
+//!   `.../tasks/remove` and `.../end`. Requests that break a rule get `422`
+//!   with a message for the user.
 //!
 //! There is no authentication, and CORS allows any origin, so run it only on a
 //! trusted network such as a tailnet.
@@ -25,6 +33,8 @@
 //! * [`config`]: the TOML config file.
 //! * [`store`]: atomic, per-board-locked file storage.
 //! * [`archive`]: pure archive and sweep logic.
+//! * [`planning`]: the rules for goals and sprints.
+//! * [`moves`]: the history of task moves.
 //! * [`version`]: board versions, to detect conflicting saves.
 //! * [`routes`]: the HTTP handlers.
 
@@ -33,6 +43,8 @@
 
 pub mod archive;
 pub mod config;
+pub mod moves;
+pub mod planning;
 pub mod routes;
 pub mod store;
 pub mod version;

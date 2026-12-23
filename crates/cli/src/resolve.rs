@@ -73,6 +73,8 @@ mod tests {
             created_at: String::new(),
             updated_at: String::new(),
             due_date: None,
+            start_date: None,
+            goal_id: None,
             extra: Default::default(),
         }
     }
