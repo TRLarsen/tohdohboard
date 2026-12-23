@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { BlockTime, Task, TimeBlock } from '@/types';
 import { fixedTime, localDate, looseTime } from '@/lib/calendar';
-import { draggedEnd, draggedTime, selectedTime, snapFor, type LineEnd, type Scale } from '@/lib/timeline';
+import { draggedEnd, draggedTime, selectedTime, snapFor, snapForEnd, type LineEnd, type Scale } from '@/lib/timeline';
 
 /** What the pointer is dragging. */
 export type Drag =
@@ -51,13 +51,14 @@ export function useTimeDrag(axisRef: RefObject<HTMLElement | null>, scale: Scale
       const outside = e.clientX < axis.left || e.clientX > axis.right || e.clientY < axis.top || e.clientY > axis.bottom;
       if (drag.kind === 'new' && outside) return null;
       const x = (clientX: number) => (clientX - axis.left) / axis.width;
-      const widestSnap = snapFor(latest.current.scale, axis.width);
+      const step = 'task' in drag
+        ? snapForEnd(latest.current.scale, drag.task, drag.kind, axis.width)
+        : snapFor(latest.current.scale, axis.width);
       // Holding Shift sets the time to the minute.
-      const snap = widestSnap !== null && e.shiftKey ? 1 : widestSnap;
+      const snap = step !== null && e.shiftKey ? 1 : step;
       if ('task' in drag) {
         const { scale } = latest.current;
-        // In longer views the day is what matters.
-        const { date, time } = draggedEnd(scale, drag.task, drag.kind, x(pointer.fromX), x(e.clientX), scale.days.length <= 3 ? snap : null);
+        const { date, time } = draggedEnd(scale, drag.task, drag.kind, x(pointer.fromX), x(e.clientX), snap);
         const moment = localDate(date, time);
         return time ? fixedTime(moment, moment) : looseTime(moment);
       }

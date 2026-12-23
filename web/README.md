@@ -50,7 +50,7 @@ A sprint is a fixed period, two weeks by default, with the tasks you choose for 
 - With up to three days, planned time is above the line and worked time below it. The longer views group tasks by swimlane and goal. At first only the swimlane of the task you are working on is unfolded, or the one with the most tasks if none is in the Doing column. Click any swimlane to fold or unfold it, or use **Expand all**.
 - The hours from 8 AM to 8 PM are shown, and more if something is planned or done outside them. **All 24 hours** shows the rest.
 
-To change a task's start date or deadline, drag the mark at that end of its line. With up to three days this sets the time as well; drag it to the edge of a day for the whole day. To set a date for the first time, click the name of the task, or the pencil in the list.
+To change a task's start date or deadline, drag the mark at that end of its line. A time that is set moves with it in any view. With up to three days, dragging also gives a mark without a time one; drag it to the edge of a day for the whole day. To set a date for the first time, click the name of the task, or the pencil in the list.
 
 Dragging sets times in steps, such as 15 minutes. Hold Shift to set them to the minute, or click and type them.
 

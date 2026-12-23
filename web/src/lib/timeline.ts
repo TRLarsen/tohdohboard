@@ -121,9 +121,9 @@ const at = (day: Date, minute: number) => new Date(day.getFullYear(), day.getMon
  * How finely time can be set by dragging, in minutes, so that a step is a few pixels wide. Null if
  * an hour is too narrow; then only the day can be set.
  */
-export function snapFor({ days, from, to }: Scale, width: number): number | null {
+export function snapFor({ days, from, to }: Scale, width: number, steps = [15, 30, 60]): number | null {
   const hour = width / (days.length * (to - from));
-  return [15, 30, 60].find(minutes => (hour * minutes) / 60 >= 4) ?? null;
+  return steps.find(minutes => (hour * minutes) / 60 >= 4) ?? null;
 }
 
 /** What is being dragged. */
@@ -180,9 +180,23 @@ export interface DateAndTime {
   time?: string;
 }
 
+/** Few enough days that an end of a line without a time gets one when it is dragged. */
+const isShort = ({ days }: Scale) => days.length <= 3;
+
+/**
+ * As `snapFor`, for an end of a task's line. In longer views only a time that is already set can be
+ * dragged, in steps of up to six hours. An end without one then stays for the whole day.
+ */
+export function snapForEnd(scale: Scale, task: Task, end: LineEnd, width: number): number | null {
+  if (isShort(scale)) return snapFor(scale, width);
+  const time = end === 'start' ? task.startTime : task.dueTime;
+  return time ? snapFor(scale, width, [15, 30, 60, 120, 180, 360]) : null;
+}
+
 /**
  * What dragging an end of a task's line from one position to another means. With `snap` it sets the
- * time too, except at the edge of a day, which means the whole day. Without, it changes only the day.
+ * time too. In a view of a few days, the edge of a day then means the whole day. Without `snap` it
+ * changes only the day.
  * The start can't pass the deadline, nor the other way around.
  */
 export function draggedEnd(scale: Scale, task: Task, end: LineEnd, fromX: number, toX: number, snap: number | null): DateAndTime {
@@ -191,7 +205,8 @@ export function draggedEnd(scale: Scale, task: Task, end: LineEnd, fromX: number
   const place = between(0, toX, 1) * days.length;
   const edge = Math.round(place);
   let moved: DateAndTime;
-  if (snap !== null && Math.abs(place - edge) * (to - from) * 60 >= snap / 2) {
+  const isWholeDay = isShort(scale) && snap !== null && Math.abs(place - edge) * (to - from) * 60 < snap / 2;
+  if (snap !== null && !isWholeDay) {
     const { day, minute } = pointAt(scale, toX);
     const target = at(days[day], Math.round(minute / snap) * snap);
     moved = { date: dateText(target), time: timeText(target) };

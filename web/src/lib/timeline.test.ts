@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { Task, TimeBlock, WorkSession } from '@/types';
 import { dateText, localDate, looseTime, timeOnDay, toRfc3339 } from './calendar.ts';
 import {
-  countedMinutes, deadlineOf, isLate, currentTask, daysOf, draggedEnd, draggedTime, dueText, durationText, isSplit, levels, minutesOver, position, rowsFor, scaleFor, selectedTime, snapFor, step, workedParts, type Row,
+  countedMinutes, deadlineOf, isLate, currentTask, daysOf, draggedEnd, draggedTime, dueText, durationText, isSplit, levels, minutesOver, position, rowsFor, scaleFor, selectedTime, snapFor, snapForEnd, step, workedParts, type Row,
 } from './timeline.ts';
 
 process.env.TZ = 'America/Denver';
@@ -156,6 +156,16 @@ test('where there is room, dragging an end of a line sets its time', () => {
   assert.deepEqual([end(0.5, 15), end(0.51, 15), end(0.51, 1), end(1, 15), end(1, 1)], ['05 14:00', '05 14:00', '05 14:07', '05 all day', '05 all day']);
   assert.equal(end(0.9, 15, { dueDate: '2026-01-05', dueTime: '12:30' }, 'start'), '05 12:30');
   assert.equal(end(0.9, 15, { dueDate: '2026-01-05' }, 'start'), '05 18:45');
+});
+
+test('in longer views, dragging changes a time that is set, and otherwise only the day', () => {
+  const timed = task('a', { dueDate: '2026-01-06', dueTime: '10:00' });
+  assert.deepEqual([snapForEnd(week, timed, 'due', 1140), snapForEnd(week, timed, 'start', 1140), snapForEnd(oneDay, timed, 'start', 1140)], [30, null, 15]);
+  const month = scaleFor(daysOf('month', monday, 0), [], []);
+  assert.deepEqual([snapFor(month, 1140), snapForEnd(month, timed, 'due', 1140)], [null, 120]);
+  // 2:30 PM on Wednesday, and the edge between two days.
+  assert.deepEqual(draggedEnd(week, timed, 'due', 0.2, (2 + 6.4 / 12) / 7, 30), { date: '2026-01-07', time: '14:30' });
+  assert.deepEqual(draggedEnd(week, timed, 'due', 0.2, 3 / 7, 30), { date: '2026-01-08', time: '08:00' });
 });
 
 test('a task with a time is late from that minute on', () => {
