@@ -274,6 +274,12 @@ const MAX_ATTEMPTS: usize = 10;
 /// # Errors
 ///
 /// Returns the command's error (printed by the runtime, exit code 1).
+/// A date with its time, if it has one.
+fn with_time(date: &Option<String>, time: &Option<String>) -> Option<String> {
+    let date = date.as_ref()?;
+    Some(time.as_ref().map_or_else(|| date.clone(), |time| format!("{date} {time}")))
+}
+
 fn main() -> Result<()> {
     let cli = Cli::parse();
     run_with_retries(&Storage::new()?, &cli.command)
@@ -335,7 +341,9 @@ fn run(storage: &Storage, command: Commands) -> Result<()> {
                 created_at: now(),
                 updated_at: now(),
                 due_date: due.filter(|d| d != "none"),
+                due_time: None,
                 start_date: start.filter(|d| d != "none"),
+                start_time: None,
                 goal_id,
                 extra: Default::default(),
             };
@@ -379,7 +387,7 @@ fn run(storage: &Storage, command: Commands) -> Result<()> {
                     task.title.clone(),
                     task.context_id.clone(),
                     task.status.clone(),
-                    task.due_date.clone().unwrap_or_default(),
+                    with_time(&task.due_date, &task.due_time).unwrap_or_default(),
                     short_time(&task.updated_at),
                 ]);
             }
@@ -414,8 +422,11 @@ fn run(storage: &Storage, command: Commands) -> Result<()> {
             let id = resolve_prefix(&data.tasks, &task_id)?;
             let task = data.tasks.iter_mut().find(|t| t.id == id).expect("resolved id exists");
             task.due_date = Some(date).filter(|d| d != "none");
+            if task.due_date.is_none() {
+                task.due_time = None;
+            }
             task.updated_at = now();
-            let (title, due) = (task.title.clone(), task.due_date.clone());
+            let (title, due) = (task.title.clone(), with_time(&task.due_date, &task.due_time));
             storage.save(&data, version)?;
             match due {
                 Some(d) => println!("Task '{title}' is due {d}"),
@@ -426,8 +437,11 @@ fn run(storage: &Storage, command: Commands) -> Result<()> {
             let id = resolve_prefix(&data.tasks, &task_id)?;
             let task = data.tasks.iter_mut().find(|t| t.id == id).expect("resolved id exists");
             task.start_date = Some(date).filter(|d| d != "none");
+            if task.start_date.is_none() {
+                task.start_time = None;
+            }
             task.updated_at = now();
-            let (title, start) = (task.title.clone(), task.start_date.clone());
+            let (title, start) = (task.title.clone(), with_time(&task.start_date, &task.start_time));
             storage.save(&data, version)?;
             match start {
                 Some(d) => println!("Task '{title}' starts {d}"),
@@ -574,6 +588,14 @@ mod tests {
         let err = run_with_retries(&Storage::remote(url), &add("b")).unwrap_err();
         assert!(err.to_string().contains("500"), "{err}");
         assert_eq!(requests.iter().count(), 2);
+    }
+
+    #[test]
+    fn a_date_is_shown_with_its_time() {
+        let text = |text: &str| Some(text.to_owned());
+        assert_eq!(with_time(&text("2026-03-04"), &text("17:05")), text("2026-03-04 17:05"));
+        assert_eq!(with_time(&text("2026-03-04"), &None), text("2026-03-04"));
+        assert_eq!(with_time(&None, &text("17:05")), None);
     }
 
     #[test]

@@ -3,9 +3,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Plus, SlidersHorizontal } from 'lucide-react';
 import type { BlockTime, Task, TimeBlock, WorkSession } from '@/types';
-import { doneColumnId } from '@/lib/board';
-import { dayOf, entryKey, plannedHours } from '@/lib/calendar';
-import { currentTask, daysOf, draggedTime, drawnSpan, isDetailed, rowsFor, scaleFor, snapFor, step, viewNames, type View } from '@/lib/timeline';
+import { doneColumnId, withFields } from '@/lib/board';
+import { dayOf, entryKey, plannedHours, timeText } from '@/lib/calendar';
+import { currentTask, daysOf, deadlineOf, draggedTime, drawnSpan, isDetailed, rowsFor, scaleFor, snapFor, startOf, step, viewNames, type View } from '@/lib/timeline';
 import { useCalendar } from '@/store/useCalendar';
 import { usePlanning } from '@/store/usePlanning';
 import { useStore } from '@/store/useStore';
@@ -113,7 +113,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask })
 
   const detailed = isDetailed(view);
   const isToday = now.getTime() >= firstTime && now.getTime() < lastTime + 24 * 60 * 60 * 1000;
-  const fitted = scaleFor(days, blocks, sessions, detailed && isToday ? [now] : []);
+  // Days without a time don't stretch the hours.
+  const setTimes = tasks.flatMap(t => [t.startTime && startOf(t), t.dueTime && deadlineOf(t)]).filter(d => d instanceof Date);
+  const fitted = scaleFor(days, blocks, sessions, detailed && isToday ? [...setTimes, now] : setTimes);
   const scale = allHours ? { ...fitted, from: 0, to: 24 } : fitted;
 
   const doneColumn = doneColumnId(columns);
@@ -147,9 +149,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask })
 
   const { preview, start: startDrag } = useTimeDrag(axisRef, scale, (drag, time) => {
     if ('task' in drag) {
-      const field = drag.kind === 'start' ? 'startDate' : 'dueDate';
+      const { task } = drag;
       const date = dayOf(time);
-      if (date !== drag.task[field]) updateTask({ ...drag.task, [field]: date }, drag.task);
+      const clock = time.kind === 'fixed' ? timeText(new Date(time.start)) : undefined;
+      const changed = withFields(task, { ...task, ...(drag.kind === 'start' ? { startDate: date, startTime: clock } : { dueDate: date, dueTime: clock }) });
+      if (changed.startDate !== task.startDate || changed.startTime !== task.startTime
+        || changed.dueDate !== task.dueDate || changed.dueTime !== task.dueTime) updateTask(changed, task);
     } else if (drag.kind === 'new') {
       add({ taskId: drag.taskId, time });
     } else if (drag.kind === 'select') {

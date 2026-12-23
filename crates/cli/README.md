@@ -57,6 +57,7 @@ Contexts and columns are referred to by their **id** (e.g. `work`, `todo`), not 
   Dates you type must be `YYYY-MM-DD` (a real calendar date). `list` shows the date in a `Due` column. The date is stored as `dueDate` for other clients, such as the web app; a `dueDate` already on a task is passed through untouched.
 * **Start dates**:
   `tohdoh add "Title" --context work --start 2026-11-20` or `tohdoh start <TASK_ID_PREFIX> 2026-11-20` (`none` clears it).
+  A time of day set in the web app is shown after the date. It stays when you change the date, and goes when you clear it.
 * **Goals**:
   `tohdoh goal list` shows visions, goals and smaller goals with their progress (`--all` includes closed ones).
   `tohdoh goal add "Submit a paper" --by 2027-02-26`, `tohdoh goal add "First draft" --part-of <GOAL_ID_PREFIX>`,

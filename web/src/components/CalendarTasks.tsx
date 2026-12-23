@@ -3,7 +3,8 @@
 import React from 'react';
 import { CalendarCheck, CalendarDays, Pencil } from 'lucide-react';
 import type { Task } from '@/types';
-import { formatDueDate, localToday } from '@/lib/board';
+import { formatDueDate } from '@/lib/board';
+import { deadlineOf, isLate } from '@/lib/timeline';
 import { usePlanning } from '@/store/usePlanning';
 import { useStore } from '@/store/useStore';
 
@@ -18,7 +19,8 @@ interface CalendarTasksProps {
 }
 
 // Tasks without a due date come last.
-const byDueDate = (a: Task, b: Task) => (a.dueDate || '9999').localeCompare(b.dueDate || '9999');
+const dueOrder = (task: Task) => deadlineOf(task)?.getTime() ?? Number.MAX_VALUE;
+const byDueDate = (a: Task, b: Task) => dueOrder(a) - dueOrder(b);
 
 /** The tasks that can be dragged into the calendar. Clicking one opens a dialog instead. */
 export const CalendarTasks: React.FC<CalendarTasksProps> = ({ tasks, plannedIds, onPlan, onOpenTask, onDrag }) => {
@@ -56,9 +58,9 @@ export const CalendarTasks: React.FC<CalendarTasksProps> = ({ tasks, plannedIds,
                       {(task.dueDate || plannedIds.has(task.id)) && (
                         <span className="flex gap-3 mt-1 text-xs text-neutral-400">
                           {task.dueDate && (
-                            <span className={`flex items-center gap-1 ${task.dueDate < localToday() ? 'text-red-300' : ''}`}>
+                            <span className={`flex items-center gap-1 ${isLate(task) ? 'text-red-300' : ''}`}>
                               <CalendarDays size={12} />
-                              Due {formatDueDate(task.dueDate)}
+                              Due {formatDueDate(task.dueDate, task.dueTime)}
                             </span>
                           )}
                           {plannedIds.has(task.id) && (

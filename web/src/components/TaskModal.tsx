@@ -43,8 +43,10 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const wasInSprint = task ? !!sprint?.tasks.some(t => t.taskId === task.id) : !!sprint && sprintOnly;
   const [inSprint, setInSprint] = useState(wasInSprint);
   const [startDate, setStartDate] = useState(task?.startDate || '');
+  const [startTime, setStartTime] = useState(task?.startTime || '');
   const [goalId, setGoalId] = useState(task?.goalId || '');
   const [dueDate, setDueDate] = useState(task?.dueDate || '');
+  const [dueTime, setDueTime] = useState(task?.dueTime || '');
   const [contextId, setContextId] = useState(
     task?.contextId || defaultContextId || (contexts.length > 0 ? contexts[0].id : '')
   );
@@ -54,7 +56,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !contextId || !status) return;
-    onSave({ title, description, status, contextId, startDate, dueDate, goalId }, inSprint);
+    onSave({ title, description, status, contextId, startDate, startTime, dueDate, dueTime, goalId }, inSprint);
     onClose();
   };
 
@@ -122,11 +124,9 @@ export const TaskModal: React.FC<TaskModalProps> = ({
             </div>
           </div>
           
-          <div className="grid grid-cols-2 gap-4">
-            <DateField id="task-start-date" label="Start date" value={startDate} onChange={setStartDate} />
-            <DateField id="task-due-date" label="Due date" value={dueDate} onChange={setDueDate} />
-          </div>
-          {startDate && dueDate && startDate > dueDate && (
+          <DateField id="task-start" label="Start date" timeLabel="Time (optional)" date={startDate} time={startTime} onDate={setStartDate} onTime={setStartTime} />
+          <DateField id="task-due" label="Due date" timeLabel="Time (optional)" date={dueDate} time={dueTime} onDate={setDueDate} onTime={setDueTime} />
+          {startDate && dueDate && `${startDate} ${startTime}` > `${dueDate} ${dueTime || '24:00'}` && (
             <p className="text-xs text-amber-500">The start date is after the due date.</p>
           )}
 
@@ -209,22 +209,42 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   );
 };
 
-const DateField: React.FC<{ id: string; label: string; value: string; onChange: (value: string) => void }> = ({ id, label, value, onChange }) => (
-  <div className="min-w-0">
-    <div className="flex items-baseline justify-between mb-1">
-      <label htmlFor={id} className="text-xs font-medium text-neutral-500 uppercase">{label}</label>
-      {value && (
-        <button type="button" onClick={() => onChange('')} aria-label={`Clear ${label.toLowerCase()}`} className="text-xs text-neutral-400 hover:text-neutral-200">
-          Clear
-        </button>
-      )}
+interface DateFieldProps {
+  id: string;
+  label: string;
+  timeLabel: string;
+  date: string;
+  time: string;
+  onDate: (date: string) => void;
+  onTime: (time: string) => void;
+}
+
+const labelClass = 'text-xs font-medium text-neutral-500 uppercase';
+const dateInputClass =
+  'w-full min-w-0 bg-neutral-800 border border-neutral-700 rounded-lg px-3 py-2 text-neutral-200 focus:outline-none focus:border-blue-500 disabled:opacity-40 transition-colors';
+
+/** A date, and a time that can only be set with it. */
+const DateField: React.FC<DateFieldProps> = ({ id, label, timeLabel, date, time, onDate, onTime }) => (
+  <div className="grid grid-cols-2 gap-4">
+    <div className="min-w-0">
+      <div className="flex items-baseline justify-between mb-1">
+        <label htmlFor={`${id}-date`} className={labelClass}>{label}</label>
+        {date && <ClearButton label={label} onClick={() => { onDate(''); onTime(''); }} />}
+      </div>
+      <input id={`${id}-date`} type="date" value={date} onChange={(e) => onDate(e.target.value)} className={dateInputClass} />
     </div>
-    <input
-      id={id}
-      type="date"
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      className="w-full min-w-0 bg-neutral-800 border border-neutral-700 rounded-lg px-3 py-2 text-neutral-200 focus:outline-none focus:border-blue-500 transition-colors"
-    />
+    <div className="min-w-0">
+      <div className="flex items-baseline justify-between mb-1">
+        <label htmlFor={`${id}-time`} className={labelClass}>{timeLabel}</label>
+        {time && <ClearButton label={label.replace('date', 'time')} onClick={() => onTime('')} />}
+      </div>
+      <input id={`${id}-time`} type="time" value={time} disabled={!date} aria-label={`${label.replace('date', 'time')} (optional)`} onChange={(e) => onTime(e.target.value)} className={dateInputClass} />
+    </div>
   </div>
+);
+
+const ClearButton: React.FC<{ label: string; onClick: () => void }> = ({ label, onClick }) => (
+  <button type="button" onClick={onClick} aria-label={`Clear ${label.toLowerCase()}`} className="text-xs text-neutral-400 hover:text-neutral-200">
+    Clear
+  </button>
 );

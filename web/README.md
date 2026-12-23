@@ -18,9 +18,9 @@ Click the arrow next to a swimlane's name to collapse it. Collapsed swimlanes ar
 
 ## Due Dates
 
-A task can have an optional due date, set in its dialog. The card shows it as a small badge, which turns red once the date has passed unless the task is in the `done` column.
+A task can have an optional due date, set in its dialog. The card shows it as a small badge, which turns red once the deadline has passed unless the task is in the `done` column.
 
-A start date can be set next to it, for planning. It isn't shown on the card.
+A start date can be set too, for planning. It isn't shown on the card. Both can have a time of day, to the minute. Without one, a task starts at the beginning of its start date and is due at the end of its due date.
 
 ## Goals
 
@@ -50,7 +50,9 @@ A sprint is a fixed period, two weeks by default, with the tasks you choose for 
 - With up to three days, planned time is above the line and worked time below it. The longer views group tasks by swimlane and goal. At first only the swimlane of the task you are working on is unfolded, or the one with the most tasks if none is in the Doing column. Click any swimlane to fold or unfold it, or use **Expand all**.
 - The hours from 8 AM to 8 PM are shown, and more if something is planned or done outside them. **All 24 hours** shows the rest.
 
-To change a task's start date or deadline, drag the mark at that end of its line, in any view but the day. To set a date for the first time, click the name of the task, or the pencil in the list.
+To change a task's start date or deadline, drag the mark at that end of its line. With up to three days this sets the time as well; drag it to the edge of a day for the whole day. To set a date for the first time, click the name of the task, or the pencil in the list.
+
+Dragging sets times in steps, such as 15 minutes. Hold Shift to set them to the minute, or click and type them.
 
 To plan time:
 

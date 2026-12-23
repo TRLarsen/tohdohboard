@@ -3,9 +3,9 @@
 import React, { useEffect, useState, type RefObject } from 'react';
 import { ChevronDown, ChevronRight, Pencil } from 'lucide-react';
 import type { BlockTime, Context, GoalStatus, Task, TimeBlock, WorkSession } from '@/types';
-import { localToday } from '@/lib/board';
+import { formatDueDate } from '@/lib/board';
 import { dateText, dayPartNames, entryKey, hoursText, localDate, plannedHours } from '@/lib/calendar';
-import { deadlineOf, countedMinutes, drawnSpan, dueText, durationText, isSplit, levels, minutesOver, position, snapFor, workedParts, type Row, type Scale } from '@/lib/timeline';
+import { deadlineOf, countedMinutes, drawnSpan, dueText, durationText, isSplit, levels, minutesOver, position, snapFor, startOf, workedParts, type Row, type Scale } from '@/lib/timeline';
 import type { Drag } from './useTimeDrag';
 
 interface TimingDiagramProps {
@@ -96,6 +96,14 @@ export const TimingDiagram: React.FC<TimingDiagramProps> = props => {
   const spans = others.map(b => drawnSpan(b.time));
   const levelOf = levels(spans);
   const draggedKey = preview && 'block' in preview.drag ? entryKey(preview.drag.block) : null;
+
+  const previewLabel = preview && (
+    <span className={`absolute top-1 px-2 py-1 whitespace-nowrap text-xs font-semibold text-white bg-blue-700 rounded shadow-lg ${position(scale, drawnSpan(preview.time)[0]) > 0.6 ? 'right-0' : 'left-0'}`}>
+      {'task' in preview.drag
+        ? `${preview.drag.kind === 'start' ? 'Start' : 'Deadline'}: ${dayWords(preview.time)}${preview.time.kind === 'fixed' ? `, ${clock(new Date(preview.time.start))}` : ''}`
+        : `${dayWords(preview.time)}, ${timeWords(preview.time)}`}
+    </span>
+  );
 
   return (
     <div className="relative select-none">
@@ -237,13 +245,15 @@ export const TimingDiagram: React.FC<TimingDiagramProps> = props => {
       {/* In front of the lines: the time now, and where a dragged entry would go. */}
       <div aria-hidden="true" className="absolute top-14 bottom-0 left-0 right-0 md:left-52 pointer-events-none">
         {showsNow && <span className="absolute inset-y-0 border-l-2 border-dashed border-blue-500" style={{ left: percent(nowX) }} />}
-        {preview && (
+        {preview && 'task' in preview.drag && preview.time.kind === 'fixed' && (
+          // A moment, not a period.
+          <span className="absolute inset-y-0 border-l-2 border-blue-400" style={{ left: percent(position(scale, new Date(preview.time.start))) }}>
+            {previewLabel}
+          </span>
+        )}
+        {preview && !('task' in preview.drag && preview.time.kind === 'fixed') && (
           <Span scale={scale} from={drawnSpan(preview.time)[0]} to={drawnSpan(preview.time)[1]} className="inset-y-0 min-w-1 bg-blue-500/20 border-x-2 border-blue-400">
-            <span className={`absolute top-1 px-2 py-1 whitespace-nowrap text-xs font-semibold text-white bg-blue-700 rounded shadow-lg ${position(scale, drawnSpan(preview.time)[0]) > 0.6 ? 'right-0' : 'left-0'}`}>
-              {'task' in preview.drag
-                ? `${preview.drag.kind === 'start' ? 'Start' : 'Deadline'}: ${dayWords(preview.time)}`
-                : `${dayWords(preview.time)}, ${timeWords(preview.time)}`}
-            </span>
+            {previewLabel}
           </Span>
         )}
       </div>
@@ -291,10 +301,10 @@ const TaskLine: React.FC<TimingDiagramProps & { row: Row; height: number; width:
 }) => {
   const { task } = row;
   const isDone = !!task && task.status === doneColumn;
-  const start = task?.startDate ? localDate(task.startDate) : undefined;
+  const start = task && startOf(task);
   const deadline = task && deadlineOf(task);
   const goal = goals.find(g => g.id === task?.goalId)?.title ?? contexts.find(c => c.id === task?.contextId)?.name;
-  const due = isDone ? 'done' : task?.dueDate && dueText(task.dueDate, localToday());
+  const due = isDone ? 'done' : task?.dueDate && dueText(task, now);
 
   const worked = row.sessions.flatMap(session => workedParts(session, deadline).map(part => ({ ...part, session })));
   // How long after the deadline it went on: until now, or until the last work on a finished task.
@@ -308,11 +318,9 @@ const TaskLine: React.FC<TimingDiagramProps & { row: Row; height: number; width:
   const plannedTop = detailed ? middle - boxHeight - 3 : middle - boxHeight / 2;
   const workedTop = detailed ? middle + 3 : plannedTop;
   const snap = snapFor(scale, width);
-  // The ends of the line. In a single day there is no other date to drag them to.
-  const canDragEnds = scale.days.length > 1;
   const ends = task ? [
-    ...(start && start >= scale.days[0] && start < scale.end ? [{ end: 'start' as const, x: position(scale, start), date: start }] : []),
-    ...(deadline && deadline > scale.days[0] && deadline <= scale.end ? [{ end: 'due' as const, x: deadlineX(scale, deadline), date: localDate(task.dueDate!) }] : []),
+    ...(start && start >= scale.days[0] && start < scale.end ? [{ end: 'start' as const, x: position(scale, start), when: formatDueDate(task.startDate!, task.startTime) }] : []),
+    ...(deadline && deadline > scale.days[0] && deadline <= scale.end ? [{ end: 'due' as const, x: task.dueTime ? position(scale, deadline) : deadlineX(scale, deadline), when: formatDueDate(task.dueDate!, task.dueTime) }] : []),
   ] : [];
 
   return (
@@ -396,15 +404,15 @@ const TaskLine: React.FC<TimingDiagramProps & { row: Row; height: number; width:
             </Span>
           );
         })}
-        {task && ends.map(({ end, x, date }) => (
+        {task && ends.map(({ end, x, when }) => (
           <button
             key={end}
-            onPointerDown={e => { if (canDragEnds) onDrag(e, { kind: end, task }); else e.stopPropagation(); }}
+            onPointerDown={e => onDrag(e, { kind: end, task })}
             onClick={e => { e.stopPropagation(); onOpenTask(task); }}
-            aria-label={`${row.title}, ${end === 'start' ? 'start' : 'deadline'} ${shortDate(date)}`}
-            title={`${end === 'start' ? 'Start' : 'Deadline'}: ${shortDate(date)}${canDragEnds ? '. Drag to change it.' : ''}`}
+            aria-label={`${row.title}, ${end === 'start' ? 'start' : 'deadline'} ${when}`}
+            title={`${end === 'start' ? 'Start' : 'Deadline'}: ${when}. Drag to change it.`}
             // Mostly beside the line, so that entries can still be reached.
-            className={`group absolute w-4 touch-none ${end === 'start' ? '-translate-x-3' : '-translate-x-1'} ${canDragEnds ? 'cursor-ew-resize' : 'cursor-pointer'}`}
+            className={`group absolute w-4 touch-none ${end === 'start' ? '-translate-x-3' : '-translate-x-1'} cursor-ew-resize`}
             style={{ left: percent(x), top: middle - 14, height: 28 }}
           >
             <span className={`absolute inset-y-0 w-0.5 bg-neutral-200 group-hover:bg-blue-400 group-hover:w-1 ${end === 'start' ? 'left-3' : 'left-0.5'}`} />
@@ -419,8 +427,6 @@ const TaskLine: React.FC<TimingDiagramProps & { row: Row; height: number; width:
     </div>
   );
 };
-
-const shortDate = (d: Date) => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
 /** A deadline is at the end of its day, not at the start of the next. */
 const deadlineX = (scale: Scale, deadline: Date) =>

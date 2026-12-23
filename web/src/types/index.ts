@@ -41,9 +41,19 @@ updatedAt: string,
  */
 dueDate?: string, 
 /**
+ * Optional time on `dueDate`, as local time written as `HH:MM`. Without it,
+ * the task is due at the end of the day. Means nothing without `dueDate`.
+ */
+dueTime?: string, 
+/**
  * Optional day the task is planned to start, stored like `dueDate`.
  */
 startDate?: string, 
+/**
+ * Optional time on `startDate`, stored like `dueTime`. Without it, the task
+ * starts at the beginning of the day.
+ */
+startTime?: string, 
 /**
  * Id of the `Goal` the task works towards. The goal may no longer exist.
  */
@@ -147,9 +157,19 @@ updatedAt: string,
  */
 dueDate?: string, 
 /**
+ * Optional time on `dueDate`, as local time written as `HH:MM`. Without it,
+ * the task is due at the end of the day. Means nothing without `dueDate`.
+ */
+dueTime?: string, 
+/**
  * Optional day the task is planned to start, stored like `dueDate`.
  */
 startDate?: string, 
+/**
+ * Optional time on `startDate`, stored like `dueTime`. Without it, the task
+ * starts at the beginning of the day.
+ */
+startTime?: string, 
 /**
  * Id of the `Goal` the task works towards. The goal may no longer exist.
  */

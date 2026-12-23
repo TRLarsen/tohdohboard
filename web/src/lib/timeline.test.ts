@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { Task, TimeBlock, WorkSession } from '@/types';
 import { dateText, localDate, looseTime, timeOnDay, toRfc3339 } from './calendar.ts';
 import {
-  countedMinutes, currentTask, daysOf, draggedDate, draggedTime, dueText, durationText, isSplit, levels, minutesOver, position, rowsFor, scaleFor, selectedTime, snapFor, step, workedParts, type Row,
+  countedMinutes, deadlineOf, isLate, currentTask, daysOf, draggedEnd, draggedTime, dueText, durationText, isSplit, levels, minutesOver, position, rowsFor, scaleFor, selectedTime, snapFor, step, workedParts, type Row,
 } from './timeline.ts';
 
 process.env.TZ = 'America/Denver';
@@ -122,9 +122,13 @@ test('extra time counts only against a plan', () => {
 });
 
 test('due dates in words', () => {
-  const due = (date: string) => dueText(date, '2026-03-07');
+  const now = localDate('2026-03-07', '12:00');
+  const due = (dueDate: string) => dueText({ dueDate }, now);
   assert.deepEqual(['2026-03-05', '2026-03-06', '2026-03-07', '2026-03-08', '2026-03-12'].map(due),
     ['2 days overdue', 'due yesterday', 'due today', 'due tomorrow', 'due in 5 days']);
+  const dueAt = (dueDate: string, dueTime: string) => dueText({ dueDate, dueTime }, now).replace('\u202f', ' ');
+  assert.deepEqual([dueAt('2026-03-07', '11:59'), dueAt('2026-03-07', '12:01'), dueAt('2026-03-08', '09:00')],
+    ['was due at 11:59 AM', 'due today at 12:01 PM', 'due tomorrow at 9:00 AM']);
 });
 
 test('entries that overlap are on different levels', () => {
@@ -133,12 +137,31 @@ test('entries that overlap are on different levels', () => {
 });
 
 test('dragging an end of a line sets the date to the nearest day', () => {
-  const dates = (fields: Partial<Task>, end: 'start' | 'due', ...xs: number[]) => xs.map(x => draggedDate(week, end, task('a', fields), x).slice(8));
+  const dates = (fields: Partial<Task>, end: 'start' | 'due', ...xs: number[]) => xs.map(x => draggedEnd(week, task('a', fields), end, 0, x, null).date.slice(8));
   // The start is at the beginning of its day, and the deadline at the end.
   assert.deepEqual(dates({}, 'start', -1, 1 / 7, 1.4 / 7, 1.6 / 7, 1), ['05', '06', '06', '07', '11']);
   assert.deepEqual(dates({}, 'due', -1, 1 / 7, 1.4 / 7, 1.6 / 7, 1), ['05', '05', '05', '06', '11']);
   assert.deepEqual(dates({ dueDate: '2026-01-07' }, 'start', 1), ['07']);
   assert.deepEqual(dates({ startDate: '2026-01-07' }, 'due', 0), ['07']);
+  // A time stays when only the day changes.
+  assert.deepEqual(draggedEnd(week, task('a', { dueDate: '2026-01-06', dueTime: '17:05' }), 'due', 0.2, 0.2 + 2 / 7, null), { date: '2026-01-08', time: '17:05' });
+});
+
+test('where there is room, dragging an end of a line sets its time', () => {
+  // The day has 12 hours, from 8 to 20.
+  const end = (x: number, snap: number, fields: Partial<Task> = {}, which: 'start' | 'due' = 'due') => {
+    const { date, time } = draggedEnd(oneDay, task('a', fields), which, 0, x, snap);
+    return `${date.slice(8)} ${time ?? 'all day'}`;
+  };
+  assert.deepEqual([end(0.5, 15), end(0.51, 15), end(0.51, 1), end(1, 15), end(1, 1)], ['05 14:00', '05 14:00', '05 14:07', '05 all day', '05 all day']);
+  assert.equal(end(0.9, 15, { dueDate: '2026-01-05', dueTime: '12:30' }, 'start'), '05 12:30');
+  assert.equal(end(0.9, 15, { dueDate: '2026-01-05' }, 'start'), '05 18:45');
+});
+
+test('a task with a time is late from that minute on', () => {
+  const late = (fields: Partial<Task>, time: string) => isLate(task('a', { dueDate: '2026-01-05', ...fields }), localDate('2026-01-05', time));
+  assert.deepEqual([late({ dueTime: '17:05' }, '17:04'), late({ dueTime: '17:05' }, '17:05'), late({}, '23:59')], [false, true, false]);
+  assert.equal(deadlineOf(task('a', { dueTime: '17:05' })), undefined);
 });
 
 test('the current task is the one that came to the column for work last', () => {
