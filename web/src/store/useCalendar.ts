@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { BlockChanges, NewBlock, RepeatScope, TimeBlock } from '@/types';
+import type { BlockChanges, NewBlock, RepeatScope, TimeBlock, WorkSession } from '@/types';
 import { dayOf, entryKey, toRfc3339 } from '@/lib/calendar';
 import { blocksApi } from '@/lib/storage/blocksApi';
 import { RefusedError } from '@/lib/storage/request';
@@ -19,6 +19,8 @@ const entriesOf = (block: TimeBlock, scope?: RepeatScope) =>
 interface CalendarState {
   /** The blocks in the period that is shown. */
   blocks: TimeBlock[];
+  /** When tasks were being worked on in that period. */
+  sessions: WorkSession[];
   period: { start: Date; end: Date } | null;
   loadFailed: boolean;
 
@@ -57,6 +59,7 @@ export const useCalendar = create<CalendarState>((set, get) => {
 
   return {
     blocks: [],
+    sessions: [],
     period: null,
     loadFailed: false,
 
@@ -69,8 +72,9 @@ export const useCalendar = create<CalendarState>((set, get) => {
       const { period } = get();
       if (!period) return;
       try {
-        const blocks = await blocksApi.get(toRfc3339(period.start), toRfc3339(period.end));
-        if (unsaved === 0 && get().period === period) set({ blocks, loadFailed: false });
+        const span = [toRfc3339(period.start), toRfc3339(period.end)] as const;
+        const [blocks, sessions] = await Promise.all([blocksApi.get(...span), blocksApi.worked(...span)]);
+        if (get().period === period) set({ sessions, loadFailed: false, ...(unsaved === 0 && { blocks }) });
       } catch (error) {
         console.error('Failed to load the calendar', error);
         set({ loadFailed: true });

@@ -1,4 +1,4 @@
-import type { BlockChanges, BlocksData, NewBlock, RepeatScope, TimeBlock } from '@/types';
+import type { BlockChanges, BlocksData, NewBlock, RepeatScope, TimeBlock, WorkedData } from '@/types';
 import { request } from './request';
 
 /** Which entries of a repeating block a request is about: the one on `date`, or also the later ones. */
@@ -15,6 +15,9 @@ export const blocksApi = {
   /** The blocks between two RFC 3339 times. */
   get: async (start: string, end: string) =>
     (await request<BlocksData>('GET', `/blocks?${new URLSearchParams({ start, end })}`)).blocks,
+  /** When tasks were being worked on between two RFC 3339 times. */
+  worked: async (start: string, end: string) =>
+    (await request<WorkedData>('GET', `/worked?${new URLSearchParams({ start, end })}`)).sessions,
   add: (block: NewBlock) => request<TimeBlock>('POST', '/blocks', block),
   change: (id: string, changes: BlockChanges, entries?: Entries) => request<TimeBlock>('PATCH', path(id, entries), changes),
   delete: (id: string, entries?: Entries) => request<void>('DELETE', path(id, entries)),

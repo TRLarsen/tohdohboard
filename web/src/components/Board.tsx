@@ -35,7 +35,7 @@ import { ArchiveModal } from './ArchiveModal';
 import { PlanningPanel } from './PlanningPanel';
 import { Plus, LayoutGrid, Settings, X, Columns, Archive, CalendarDays } from 'lucide-react';
 
-// The calendar library is large, so it loads when the calendar is first opened.
+// Loads when the calendar is first opened.
 const CalendarView = dynamic(() => import('./CalendarView').then(m => m.CalendarView), {
   ssr: false,
   loading: () => <p className="py-20 text-center text-neutral-500">Loading the calendar...</p>,

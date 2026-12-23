@@ -350,7 +350,11 @@ sprintDays: number,
 /**
  * How many hours to plan in a day at most. Going over it only shows a warning.
  */
-dayHours: number, };
+dayHours: number, 
+/**
+ * Id of the column whose tasks are being worked on.
+ */
+workColumn: string, };
 
 /**
  * What a goal's progress is measured in.
@@ -632,7 +636,11 @@ sprintDays?: number,
 /**
  * See `PlanningSettings`.
  */
-dayHours?: number, };
+dayHours?: number, 
+/**
+ * See `PlanningSettings`.
+ */
+workColumn?: string, };
 
 /**
  * A part of a day, for plans without a fixed time.
@@ -706,6 +714,10 @@ taskId?: string,
  */
 title: string, 
 /**
+ * What to do in this block, such as "Write the introduction"; may be empty.
+ */
+note?: string, 
+/**
  * When it is. For a repeating block that is stored, the first time; in the
  * reply to `GET /api/blocks`, one of the times in the period.
  */
@@ -751,6 +763,10 @@ taskId?: string,
  */
 title?: string, 
 /**
+ * See `TimeBlock`.
+ */
+note?: string, 
+/**
  * When it is.
  */
 time: BlockTime, 
@@ -771,9 +787,41 @@ title?: string,
 /**
  * See `TimeBlock`.
  */
+note?: string, 
+/**
+ * See `TimeBlock`.
+ */
 time?: BlockTime, 
 /**
  * On which days it repeats from now on. If it is left out and `time` moves
  * to another day of the week, the block repeats on that day instead.
  */
 repeat?: Repeat, };
+
+/**
+ * A time during which a task was in the column for work (`workColumn` in
+ * `PlanningSettings`).
+ */
+export type WorkSession = { 
+/**
+ * Id of the task.
+ */
+taskId: string, 
+/**
+ * When the task came into the column (RFC 3339 UTC).
+ */
+start: string, 
+/**
+ * When it left the column (RFC 3339 UTC). Missing while it is still there.
+ */
+end?: string, };
+
+/**
+ * Reply to `GET /api/worked`.
+ */
+export type WorkedData = { 
+/**
+ * The sessions that are at least partly in the period, in the order in
+ * which they started. Their start and end can be outside it.
+ */
+sessions: Array<WorkSession>, };

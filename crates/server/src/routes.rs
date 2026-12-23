@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use tohdohboard_types::{
     ArchivedCount, BlockChanges, BlocksData, EndSprint, GoalChanges, NewBlock,
     NewProgress, NewSprint, PlanningData, RestoredCount, SettingsChanges, SprintChanges, TaskIds,
-    TimeBlock,
+    TimeBlock, WorkedData,
 };
 use tower_http::cors::{Any, CorsLayer};
 use tower_http::services::{ServeDir, ServeFile};
@@ -20,6 +20,7 @@ use tower_http::services::{ServeDir, ServeFile};
 use crate::AppState;
 use crate::archive;
 use crate::blocks::{self, Period, Selection};
+use crate::moves;
 use crate::planning::{self, Planning, Refusal, Tasks};
 use crate::store::{Board, BoardFiles};
 use crate::version;
@@ -56,6 +57,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/sprints/:id/end", post(post_sprint_end))
         .route("/api/blocks", get(get_blocks).post(post_block))
         .route("/api/blocks/:id", patch(patch_block).delete(delete_block))
+        .route("/api/worked", get(get_worked))
         // Keeps mistyped API paths from being answered by the web app.
         .route("/api/*path", any(|| async { StatusCode::NOT_FOUND }))
         .layer(cors)
@@ -456,6 +458,18 @@ async fn get_blocks(
     let stored = board.with_files(|files| files.read_blocks()).await?;
     let blocks = blocks::within(stored.blocks, &period);
     Ok(Json(BlocksData { blocks }))
+}
+
+/// `GET /api/worked?start=&end=`: when tasks were in the column for work.
+async fn get_worked(
+    board: Board,
+    Query(period): Query<Period>,
+) -> Result<Json<WorkedData>, AppError> {
+    let period = period.parse()?;
+    let (planning, history) =
+        board.with_files(|files| Ok((files.read_planning()?, files.read_moves()?))).await?;
+    let sessions = moves::worked(&history, &planning.settings.work_column, &period);
+    Ok(Json(WorkedData { sessions }))
 }
 
 /// `POST /api/blocks`: sets time aside. Answers with the new block.
