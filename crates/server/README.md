@@ -97,7 +97,7 @@ answers with the same document as `GET /api/planning`:
 
 | Route | Body |
 |---|---|
-| `PATCH /api/planning/settings` | `goalCap` (default 3; going over it only warns), `sprintDays` (default 14), `dayHours` (default 6; also only warns) |
+| `PATCH /api/planning/settings` | `goalCap` (default 3; going over it only warns), `sprintDays` (default 14), `dayHours` (default 6; also only warns), `workColumn` (default `doing`) |
 | `POST /api/goals` | `title`, and optionally `kind` (`goal` or `vision`), `measure`, `parentId`, `state`, `targetDate`, `target`, `unit` |
 | `PATCH /api/goals/{id}` | The fields to change; `null` clears one |
 | `DELETE /api/goals/{id}` | |
@@ -113,8 +113,10 @@ can be shown to the user. The types are documented in
 [`crates/types/src/planning.rs`](../types/src/planning.rs).
 
 The server also records when each task enters and leaves a column, one JSON
-object per line in `moves.jsonl`. Nothing reads it yet; it is there so that time
-spent on tasks can be shown later. Deleting it is safe.
+object per line in `moves.jsonl`. `GET /api/worked?start=&end=` works out from it
+when tasks were in the column `workColumn`: `{ "sessions": [{ "taskId", "start",
+"end" }] }`, without an `end` while a task is still there. Deleting the file
+loses the worked time, and nothing else.
 
 ## Time blocks
 
@@ -126,8 +128,8 @@ archived or deleted.
 | Route | Body | Response |
 |---|---|---|
 | `GET /api/blocks?start=&end=` | | `{ "blocks": [...] }` for a period of at most 100 days |
-| `POST /api/blocks` | `taskId` or `title`, `time`, and `repeat` if it repeats | The new block |
-| `PATCH /api/blocks/{id}` | `time`, `repeat`, or `title` if it has no task | The changed block |
+| `POST /api/blocks` | `taskId` or `title`, `time`, optionally a `note`, and `repeat` if it repeats | The new block |
+| `PATCH /api/blocks/{id}` | `time`, `note`, `repeat`, or `title` if it has no task | The changed block |
 | `DELETE /api/blocks/{id}` | | |
 
 `time` is `{ "kind": "fixed", "start", "end", "timeZone" }` with times such as

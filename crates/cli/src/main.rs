@@ -452,7 +452,7 @@ fn run(storage: &Storage, command: Commands) -> Result<()> {
         Commands::Sprint { command } => sprints::run(storage, &data, command)?,
         Commands::Settings { goal_cap, sprint_days, day_hours } => {
             let planning = if goal_cap.is_some() || sprint_days.is_some() || day_hours.is_some() {
-                let changes = SettingsChanges { goal_cap, sprint_days, day_hours };
+                let changes = SettingsChanges { goal_cap, sprint_days, day_hours, work_column: None };
                 storage.change_planning(Method::PATCH, "planning/settings", &changes)?
             } else {
                 storage.planning()?
