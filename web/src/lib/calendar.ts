@@ -1,4 +1,4 @@
-import type { BlockTime, DayPart, TimeBlock } from '@/types';
+import type { BlockTime, DayPart, TimeBlock, Weekday } from '@/types';
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
@@ -40,6 +40,32 @@ export const looseTime = (day: Date, part: DayPart = 'any'): BlockTime => ({ kin
 export function timeOnDay(date: string, start: string, end: string): BlockTime {
   return fixedTime(localDate(date, start), localDate(date, end, end < start ? 1 : 0));
 }
+
+/** The day a block is on, as "YYYY-MM-DD" in the time zone it was planned in. */
+export const dayOf = (time: BlockTime) => (time.kind === 'fixed' ? time.start.slice(0, 10) : time.date);
+
+/** Tells apart the entries of a repeating block, which all have the same id. */
+export const entryKey = (block: TimeBlock) => `${block.id} ${dayOf(block.time)}`;
+
+export const weekdays: Weekday[] = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+
+/** The weekday of a "YYYY-MM-DD" date. */
+export const weekdayOf = (date: string) => weekdays[(localDate(date).getDay() + 6) % 7];
+
+/** The weekday in the user's language. */
+export const weekdayName = (day: Weekday, length: 'long' | 'short') =>
+  // 2024-01-01 was a Monday.
+  new Date(2024, 0, 1 + weekdays.indexOf(day)).toLocaleDateString(undefined, { weekday: length });
+
+/** Whether an entry is a long one that tasks are planned within, such as "Work" or "Sleep". */
+export const isBackdrop = ({ taskId, time }: TimeBlock) =>
+  !taskId && time.kind === 'fixed' && Date.parse(time.end) - Date.parse(time.start) >= 4 * HOUR;
+
+/** The long entry that is going on when `time` starts, if any. */
+export const backdropAt = (blocks: TimeBlock[], time: BlockTime) => time.kind === 'fixed'
+  ? blocks.find(b => isBackdrop(b) && b.time.kind === 'fixed'
+      && Date.parse(b.time.start) <= Date.parse(time.start) && Date.parse(time.start) < Date.parse(b.time.end))
+  : undefined;
 
 export const dayPartNames: Record<DayPart, string> = {
   any: 'Any time',

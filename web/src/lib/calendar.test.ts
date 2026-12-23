@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { BlockTime, TimeBlock } from '@/types';
-import { hoursText, localDate, looseTime, plannedHours, timeOnDay, toRfc3339 } from './calendar.ts';
+import { backdropAt, dayOf, hoursText, isBackdrop, localDate, looseTime, plannedHours, timeOnDay, toRfc3339, weekdayOf } from './calendar.ts';
 
 process.env.TZ = 'America/Denver';
 
@@ -47,4 +47,26 @@ test('planned hours split at midnight', () => {
 test('hours are short', () => {
   assert.equal(hoursText(2), '2 h');
   assert.equal(hoursText(1.25), '1.3 h');
+});
+
+test('the day of a block is the one in its own time zone', () => {
+  assert.equal(dayOf({ kind: 'fixed', start: '2026-01-05T23:00:00+09:00', end: '2026-01-06T01:00:00+09:00', timeZone: 'Asia/Tokyo' }), '2026-01-05');
+  assert.equal(dayOf(looseTime(localDate('2026-01-05'))), '2026-01-05');
+  assert.equal(weekdayOf('2026-01-05'), 'mon');
+  assert.equal(weekdayOf('2026-01-11'), 'sun');
+});
+
+test('only long entries without a task are a backdrop', () => {
+  assert(isBackdrop(block(timeOnDay('2026-01-05', '23:00', '07:00'))));
+  assert(!isBackdrop(block(timeOnDay('2026-01-05', '09:00', '12:59'))));
+  assert(!isBackdrop(block(timeOnDay('2026-01-05', '09:00', '17:00'), 'a')));
+  assert(!isBackdrop(block(looseTime(localDate('2026-01-05')))));
+});
+
+test('a backdrop is found from its start until just before its end', () => {
+  const work = block(timeOnDay('2026-01-05', '08:00', '17:00'));
+  const at = (time: string) => backdropAt([block(timeOnDay('2026-01-05', '08:00', '09:00'), 'a'), work], timeOnDay('2026-01-05', time, '18:00'));
+  assert.equal(at('07:45'), undefined);
+  assert.equal(at('08:00'), work);
+  assert.equal(at('17:00'), undefined);
 });
