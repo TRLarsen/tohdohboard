@@ -48,6 +48,11 @@ function periodName(view: View, days: Date[]): string {
   return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' }).formatRange(days[0], days[days.length - 1]);
 }
 
+/** What the buttons to other periods call the period of a view. */
+const periodNames: Record<View, string> = {
+  day: 'day', threeDays: '3 days', workWeek: 'work week', week: 'week', sprint: 'sprint', month: 'month',
+};
+
 type OpenDialog =
   | { name: 'new' | 'newWork'; time?: BlockTime; taskId?: string }
   | { name: 'block'; key: string }
@@ -90,6 +95,21 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask })
     const last = new Date(lastTime);
     show(new Date(firstTime), new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1));
   }, [show, firstTime, lastTime]);
+
+  const period = view === 'sprint' && !sprint ? '2 weeks' : periodNames[view];
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const direction = { ArrowLeft: -1, ArrowRight: 1 }[e.key] as 1 | -1 | undefined;
+      if (!direction || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      // The arrows have another meaning in form controls, and dialogs are in front of the calendar.
+      if (e.target instanceof Element && e.target.closest('input, select, textarea')) return;
+      if (document.querySelector('[role="dialog"]')) return;
+      e.preventDefault();
+      setAnchor(current => step(view, current, direction, sprint));
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [view, sprint]);
 
   // Moving a task to another column changes its worked time.
   useEffect(() => {
@@ -185,9 +205,15 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask })
   return (
     <section aria-label="Calendar">
       <div className="flex flex-wrap items-center gap-2 mb-3">
+        <button onClick={() => setAnchor(step(view, anchor, -1, sprint))} aria-label={`Previous ${period}`} title={`Previous ${period} (left arrow key)`} className={stepClass}>
+          <ChevronLeft size={18} />
+          <span className="hidden sm:inline">Previous</span>
+        </button>
         <button onClick={() => setAnchor(new Date())} className={secondaryButtonClass}>Today</button>
-        <button onClick={() => setAnchor(step(view, anchor, -1, sprint))} aria-label="Earlier" className={secondaryButtonClass}><ChevronLeft size={18} /></button>
-        <button onClick={() => setAnchor(step(view, anchor, 1, sprint))} aria-label="Later" className={secondaryButtonClass}><ChevronRight size={18} /></button>
+        <button onClick={() => setAnchor(step(view, anchor, 1, sprint))} aria-label={`Next ${period}`} title={`Next ${period} (right arrow key)`} className={stepClass}>
+          <span className="hidden sm:inline">Next {period}</span>
+          <ChevronRight size={18} />
+        </button>
         <h2 aria-live="polite" className="flex-1 basis-40 text-lg font-bold text-neutral-100">{periodName(view, days)}</h2>
         <label className="flex items-center gap-2 px-2 py-2 text-sm text-neutral-300">
           <input type="checkbox" checked={allHours} onChange={e => setAllHours(e.target.checked)} className="h-4 w-4 accent-blue-600" />
@@ -286,6 +312,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask })
     </section>
   );
 };
+
+const stepClass = `${secondaryButtonClass} flex items-center gap-1`;
 
 const foldClass = 'text-neutral-300 hover:text-white underline underline-offset-4 decoration-neutral-600 disabled:text-neutral-600 disabled:no-underline disabled:pointer-events-none';
 

@@ -62,7 +62,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-      <div className="w-full max-w-md max-h-full overflow-y-auto bg-neutral-900 border border-neutral-800 rounded-xl shadow-2xl">
+      <div role="dialog" aria-modal="true" aria-label={task ? 'Edit Task' : 'New Task'} className="w-full max-w-md max-h-full overflow-y-auto bg-neutral-900 border border-neutral-800 rounded-xl shadow-2xl">
         <div className="flex items-center justify-between p-4 border-b border-neutral-800">
           <h2 className="text-lg font-semibold text-neutral-100">
             {task ? 'Edit Task' : 'New Task'}

@@ -56,7 +56,7 @@ export const CalendarTasks: React.FC<CalendarTasksProps> = ({ tasks, plannedIds,
                     >
                       <span className="block break-words">{task.title}</span>
                       {(task.dueDate || plannedIds.has(task.id)) && (
-                        <span className="flex gap-3 mt-1 text-xs text-neutral-400">
+                        <span className="flex flex-wrap gap-x-3 mt-1 text-xs text-neutral-400 whitespace-nowrap">
                           {task.dueDate && (
                             <span className={`flex items-center gap-1 ${isLate(task) ? 'text-red-300' : ''}`}>
                               <CalendarDays size={12} />

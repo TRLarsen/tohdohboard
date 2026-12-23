@@ -410,7 +410,7 @@ const TaskLine: React.FC<TimingDiagramProps & { row: Row; height: number; width:
             onPointerDown={e => onDrag(e, { kind: end, task })}
             onClick={e => { e.stopPropagation(); onOpenTask(task); }}
             aria-label={`${row.title}, ${end === 'start' ? 'start' : 'deadline'} ${when}`}
-            title={`${end === 'start' ? 'Start' : 'Deadline'}: ${when}. Drag to change it.`}
+            title={`${end === 'start' ? 'Start' : 'Deadline'}: ${when}. Drag to change it, with Shift for exact times.`}
             // Mostly beside the line, so that entries can still be reached.
             className={`group absolute w-4 touch-none ${end === 'start' ? '-translate-x-3' : '-translate-x-1'} cursor-ew-resize`}
             style={{ left: percent(x), top: middle - 14, height: 28 }}

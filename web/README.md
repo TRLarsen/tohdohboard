@@ -50,9 +50,24 @@ A sprint is a fixed period, two weeks by default, with the tasks you choose for 
 - With up to three days, planned time is above the line and worked time below it. The longer views group tasks by swimlane and goal. At first only the swimlane of the task you are working on is unfolded, or the one with the most tasks if none is in the Doing column. Click any swimlane to fold or unfold it, or use **Expand all**.
 - The hours from 8 AM to 8 PM are shown, and more if something is planned or done outside them. **All 24 hours** shows the rest.
 
-To change a task's start date or deadline, drag the mark at that end of its line. A time that is set moves with it in any view. With up to three days, dragging also gives a mark without a time one; drag it to the edge of a day for the whole day. To set a date for the first time, click the name of the task, or the pencil in the list.
+To move through time, use **Previous** and **Next**, or the left and right arrow keys. They move by what the view shows: a day, three days, a week, a sprint or a month. The work week moves to the next work week. **Today** goes back.
 
-Dragging sets times in steps, such as 15 minutes. Hold Shift to set them to the minute, or click and type them.
+To change when a task starts or is due:
+
+- Click its name, or the pencil in the list, and type the dates. Each can have a time, to the minute.
+- Or drag the mark at that end of its line. The start can't pass the deadline.
+- A mark with a time moves by time in every view. A mark without one is for the whole day: in the views of a week or more it moves by whole days, and in the shorter ones it gets a time. Drag it to the edge of a day there to make it a whole day again.
+
+Dragging moves in steps, which are longer where there is less room. On a wide screen:
+
+| View | Marks with a time | Planned time |
+| --- | --- | --- |
+| Day, three days | 15 minutes | 15 minutes |
+| Work week, week | 30 minutes | 30 minutes |
+| Sprint | an hour | an hour |
+| Month | two hours | whole days |
+
+Hold Shift while dragging for finer steps. In the day view that is almost every minute; in the longer views a pixel is several minutes, so type exact times. In the month, planned time still moves by whole days.
 
 To plan time:
 
@@ -60,7 +75,7 @@ To plan time:
 - Click a free place, or drag over it, to plan something there. On a task's line it is for that task; elsewhere it doesn't have to be for a task.
 - Entries that aren't tasks, such as a class, are in the row **Other plans** and shaded behind the tasks.
 - An entry without a fixed time, such as "Saturday afternoon", fills that part of the day.
-- Drag an entry to move it, drag its right edge to change its length, and click it for the rest. Where hours are too narrow, as in the month, dragging changes only the day.
+- Drag an entry to move it, drag its right edge to change its length, and click it for the rest, such as exact times.
 - An entry can repeat every week on the days you choose, until a last day if you set one. When you change or remove a repeating entry, choose whether that is for this one only or also for the later ones.
 - Views of up to a week show the hours planned for tasks each day. Above six hours the app suggests leaving some room.
 

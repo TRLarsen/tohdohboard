@@ -17,7 +17,7 @@ export const ArchiveModal: React.FC = () => {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-      <div className="w-full max-w-lg max-h-[80vh] flex flex-col bg-neutral-900 border border-neutral-800 rounded-xl shadow-2xl overflow-hidden">
+      <div role="dialog" aria-modal="true" aria-label="Archive" className="w-full max-w-lg max-h-[80vh] flex flex-col bg-neutral-900 border border-neutral-800 rounded-xl shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between p-4 border-b border-neutral-800">
           <h2 className="text-lg font-semibold text-neutral-100">Archive</h2>
           <button onClick={() => setArchiveOpen(false)} aria-label="Close" className="text-neutral-500 hover:text-neutral-300">
