@@ -24,6 +24,8 @@
 //!   `PATCH /api/sprints/{id}`, `POST /api/sprints/{id}/tasks`,
 //!   `.../tasks/remove` and `.../end`. Requests that break a rule get `422`
 //!   with a message for the user.
+//! * `GET /api/blocks?start=&end=` returns the time blocks of a period;
+//!   `POST /api/blocks`, `PATCH` and `DELETE /api/blocks/{id}` change them.
 //!
 //! There is no authentication, and CORS allows any origin, so run it only on a
 //! trusted network such as a tailnet.
@@ -34,6 +36,7 @@
 //! * [`store`]: atomic, per-board-locked file storage.
 //! * [`archive`]: pure archive and sweep logic.
 //! * [`planning`]: the rules for goals and sprints.
+//! * [`blocks`]: the rules for time blocks.
 //! * [`moves`]: the history of task moves.
 //! * [`version`]: board versions, to detect conflicting saves.
 //! * [`routes`]: the HTTP handlers.
@@ -42,6 +45,7 @@
 #![warn(rustdoc::broken_intra_doc_links)]
 
 pub mod archive;
+pub mod blocks;
 pub mod config;
 pub mod moves;
 pub mod planning;

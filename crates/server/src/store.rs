@@ -1,5 +1,5 @@
-//! On-disk storage of boards: `data.json`, `archive.json`, `planning.json` and
-//! `moves.jsonl` in one directory.
+//! On-disk storage of boards: `data.json`, `archive.json`, `planning.json`,
+//! `blocks.json` and `moves.jsonl` in one directory.
 //!
 //! Writes are atomic (temporary file, `fsync`, rename), so a crash never leaves
 //! a half-written file behind. All access to one board directory is serialized
@@ -14,12 +14,14 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::{Context as _, Result};
 use chrono::Utc;
+use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tohdohboard_types::{Column, Context, TohdohBoardData};
 
 use crate::archive::timestamp;
+use crate::blocks::Blocks;
 use crate::moves;
-use crate::planning::{FORMAT_VERSION, Planning};
+use crate::planning::Planning;
 
 /// File name of the board document.
 pub const DATA_FILE: &str = "data.json";
@@ -27,6 +29,8 @@ pub const DATA_FILE: &str = "data.json";
 pub const ARCHIVE_FILE: &str = "archive.json";
 /// File name of the goals, sprints and their settings.
 pub const PLANNING_FILE: &str = "planning.json";
+/// File name of the time blocks.
+pub const BLOCKS_FILE: &str = "blocks.json";
 /// File name of the history of task moves ([`moves`]).
 pub const MOVES_FILE: &str = "moves.jsonl";
 
@@ -157,18 +161,7 @@ impl BoardFiles<'_> {
     /// Fails if the file exists but cannot be read, is damaged, or was written
     /// by a newer server.
     pub fn read_planning(&self) -> Result<Planning> {
-        let path = self.dir.join(PLANNING_FILE);
-        let Some(doc) = read_json(&path)? else {
-            return Ok(Planning::default());
-        };
-        let planning: Planning = serde_json::from_value(doc)
-            .with_context(|| format!("{} is damaged", path.display()))?;
-        anyhow::ensure!(
-            planning.format_version <= FORMAT_VERSION,
-            "{} was written by a newer server",
-            path.display()
-        );
-        Ok(planning)
+        self.read_versioned(PLANNING_FILE, crate::planning::FORMAT_VERSION)
     }
 
     /// Atomically replaces `planning.json`.
@@ -178,6 +171,39 @@ impl BoardFiles<'_> {
     /// Fails if the directory cannot be created or the file cannot be written.
     pub fn write_planning(&self, planning: &Planning) -> Result<()> {
         write_json(self.dir, PLANNING_FILE, &serde_json::to_value(planning)?)
+    }
+
+    /// Reads `blocks.json`; no file means no time blocks.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`BoardFiles::read_planning`].
+    pub fn read_blocks(&self) -> Result<Blocks> {
+        self.read_versioned(BLOCKS_FILE, crate::blocks::FORMAT_VERSION)
+    }
+
+    /// Atomically replaces `blocks.json`.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the directory cannot be created or the file cannot be written.
+    pub fn write_blocks(&self, blocks: &Blocks) -> Result<()> {
+        write_json(self.dir, BLOCKS_FILE, &serde_json::to_value(blocks)?)
+    }
+
+    /// Reads a file that has a `formatVersion`; the default if there is none.
+    fn read_versioned<T: Default + DeserializeOwned>(&self, name: &str, newest: u32) -> Result<T> {
+        let path = self.dir.join(name);
+        let Some(doc) = read_json(&path)? else {
+            return Ok(T::default());
+        };
+        let version = doc.get("formatVersion").and_then(Value::as_u64);
+        anyhow::ensure!(
+            version.is_none_or(|v| v <= newest.into()),
+            "{} was written by a newer server",
+            path.display()
+        );
+        serde_json::from_value(doc).with_context(|| format!("{} is damaged", path.display()))
     }
 
     /// Reads the archived tasks from `archive.json` (`{ "tasks": [...] }`);
