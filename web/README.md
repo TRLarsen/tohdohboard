@@ -97,7 +97,7 @@ npm ci
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result. It uses the board of the TohdohBoard server on port 3001 of the same machine, so start that too.
+Open [http://localhost:3000](http://localhost:3000) with your browser to see the result. It uses the board of the TohdohBoard server on port 3001 of the same machine, so start that too. The server only accepts port 3000, so that port has to be free.
 
 ## Network & Tailnet Access
 
