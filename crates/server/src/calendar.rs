@@ -37,8 +37,6 @@ const MAX_KEPT: usize = 50;
 pub struct Calendar {
     google: Option<Arc<Google>>,
     sources: Vec<Arc<Source>>,
-    /// The last answer of [`Calendar::events_soon`].
-    last: Mutex<Vec<CalendarEvent>>,
 }
 
 /// One calendar, and what is remembered of it.
@@ -49,6 +47,8 @@ struct Source {
     periods: Mutex<HashMap<Span, LastUsed<Arc<Period>>>>,
     /// When reading last failed, and the message for the user.
     failed: Mutex<Option<(DateTime<Utc>, String)>>,
+    /// What [`Calendar::events_soon`] last read.
+    last: Mutex<Vec<CalendarEvent>>,
 }
 
 type LastUsed<T> = (DateTime<Utc>, T);
@@ -79,29 +79,42 @@ impl Calendar {
                 id: id.clone(),
                 periods: Mutex::default(),
                 failed: Mutex::default(),
+                last: Mutex::default(),
             })
         };
         Self {
             google: google.map(|config| Arc::new(Google::new(config))),
             sources: google.map(|g| g.calendars.iter().map(source).collect()).unwrap_or_default(),
-            last: Mutex::default(),
         }
     }
 
     /// Like [`Calendar::events`], for what can't wait for a slow source: after a
-    /// second it answers with the events from the last time. Reading goes on, so
-    /// the next answer has them.
-    pub async fn events_soon(self: &Arc<Self>, span: Span) -> Vec<CalendarEvent> {
-        let calendar = Arc::clone(self);
-        let reading = tokio::spawn(async move {
-            let events = calendar.events(&span).await.events;
-            calendar.last.lock().unwrap().clone_from(&events);
-            events
-        });
-        match tokio::time::timeout(SOON, reading).await {
-            Ok(Ok(events)) => events,
-            _ => self.last.lock().unwrap().clone(),
+    /// second, or if a calendar can't be read, it answers with the events that
+    /// this last read. They can be from another period. Reading goes on, so the
+    /// next answer has the new ones.
+    pub async fn events_soon(&self, span: Span) -> Vec<CalendarEvent> {
+        let Some(google) = &self.google else {
+            return Vec::new();
+        };
+        let deadline = tokio::time::Instant::now() + SOON;
+        let reads: Vec<_> = self
+            .sources
+            .iter()
+            .map(|source| {
+                let (source, google) = (source.clone(), google.clone());
+                tokio::spawn(async move {
+                    let (events, problem) = source.clone().read(google, span).await;
+                    if problem.is_none() {
+                        *source.last.lock().unwrap() = events;
+                    }
+                })
+            })
+            .collect();
+        for read in reads {
+            // Late or not, `last` has the best there is.
+            let _ = tokio::time::timeout_at(deadline, read).await;
         }
+        self.sources.iter().flat_map(|source| source.last.lock().unwrap().clone()).collect()
     }
 
     /// The events that are at least partly in `span`.

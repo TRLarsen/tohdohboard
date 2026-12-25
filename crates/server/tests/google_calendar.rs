@@ -28,6 +28,8 @@ struct Fake {
     first_token_ended: Arc<Mutex<bool>>,
     /// Whether requests for a token are never answered.
     hangs: Arc<Mutex<bool>>,
+    /// The server's configuration.
+    config: Arc<Mutex<String>>,
 }
 
 /// Accepts what Google documents: a statement signed with the account's key.
@@ -117,6 +119,7 @@ async fn start(calendars: &[&str]) -> (TestApp, Fake) {
     let doc = json!({ "client_email": "robot@example.com", "private_key": pem, "token_uri": format!("{url}/token") });
     std::fs::write(&key_file, doc.to_string()).unwrap();
     let config = format!("[google]\nkey_file = {key_file:?}\ncalendars = {calendars:?}\napi_url = \"{url}/api\"");
+    fake.config.lock().unwrap().clone_from(&config);
     (TestApp::new(&config), fake)
 }
 
@@ -251,4 +254,19 @@ async fn other_websites_cannot_read_events() {
         let r = t.send("GET", "/api/focus", &[("origin", origin)], None).await;
         assert_eq!(r.headers.contains_key("access-control-allow-origin"), allowed, "{origin}");
     }
+}
+
+#[tokio::test]
+async fn what_was_read_last_stands_in_for_a_calendar_that_fails() {
+    use tohdohboard_server::blocks::Span;
+    use tohdohboard_server::{Config, calendar::Calendar};
+
+    let (_t, fake) = start(&["me@example.com", "other@example.com"]).await;
+    let config = Config::from_toml(&fake.config.lock().unwrap()).unwrap();
+    let calendar = Calendar::new(config.google.as_ref());
+    let day = |start: &str, end: &str| Span { start: start.parse().unwrap(), end: end.parse().unwrap() };
+    assert_eq!(calendar.events_soon(day("2026-01-05T00:00:00Z", "2026-01-06T00:00:00Z")).await.len(), 2);
+    // Another day, of which nothing is known yet.
+    *fake.failure.lock().unwrap() = Some((503, "backendError"));
+    assert_eq!(calendar.events_soon(day("2026-01-06T00:00:00Z", "2026-01-07T00:00:00Z")).await.len(), 2);
 }

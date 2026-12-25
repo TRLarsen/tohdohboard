@@ -165,6 +165,13 @@ export const useCalendar = create<CalendarState>((set, get) => {
         await useStore.getState().flushInOrder();
         await blocksApi.setEventLanes({ calendarId, title, contextIds });
       });
+      const { google } = get();
+      if (saved && google) {
+        // Shown at once, so that opening an event again doesn't start from the old ones.
+        const key = title.trim().toLowerCase();
+        const events = google.events.map(e => (e.calendarId === calendarId && e.title.trim().toLowerCase() === key ? { ...e, contextIds } : e));
+        set({ google: { ...google, events } });
+      }
       get().loadEvents();
       return saved;
     },

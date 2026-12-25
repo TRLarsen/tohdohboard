@@ -167,7 +167,7 @@ same swimlanes: `{ "contextIds": ["work"], "reasons": [{ "title", "end" }] }`. A
 block for a task counts for the task's swimlane. Another block, such as "Work",
 counts for the swimlanes in its `contextIds`. If several blocks run at once, the
 swimlanes of all of them are in focus. Loose blocks never count, because they
-have no set time.
+have no set time. Browsers give the answer only to the web app, as with events.
 
 ## Google Calendar
 
