@@ -766,7 +766,7 @@ export type Repeat = {
 days: Array<Weekday>, 
 /**
  * With 2, it is on those days only every second week, counted from the week
- * of the first entry. Weeks start on Monday. Left out if it is every week.
+ * of the first entry, or in a request, of `time`. Weeks start on Monday. Left out if it is every week.
  */
 weeks?: number, 
 /**

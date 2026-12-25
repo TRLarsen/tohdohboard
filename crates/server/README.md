@@ -155,8 +155,8 @@ a time zone as `%2B`.
 
 `repeat` is `{ "days": ["mon", "wed"], "until": "2026-05-08" }`; `until` is
 optional, and no days end the repeating. With `"weeks": 2` it is only every second
-week, counted from the week of the first entry, and weeks start on Monday.
-`{ "monthDay": 31 }` repeats each month on that day, or on the last day of shorter
+week, counted from the week of `time`, and weeks start on Monday.
+`{ "days": [], "monthDay": 31 }` repeats each month on that day, or on the last day of shorter
 months. The block keeps its local time when the
 clocks change. `GET` returns it once for each time in the period, always with the
 same `id`. To change or delete entries, add `?date=2026-01-05&scope=one` or

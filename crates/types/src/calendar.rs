@@ -122,10 +122,9 @@ pub enum Weekday {
 pub struct Repeat {
     /// The days of the week; none if it repeats each month. In a request, no days
     /// and no `monthDay` mean that it doesn't repeat.
-    #[serde(default)]
     pub days: Vec<Weekday>,
     /// With 2, it is on those days only every second week, counted from the week
-    /// of the first entry. Weeks start on Monday. Left out if it is every week.
+    /// of the first entry, or in a request, of `time`. Weeks start on Monday. Left out if it is every week.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub weeks: Option<u8>,

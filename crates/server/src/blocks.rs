@@ -143,23 +143,28 @@ pub fn within(blocks: Vec<TimeBlock>, span: &Span) -> Vec<TimeBlock> {
 fn occurs_on(block: &TimeBlock, day: NaiveDate) -> bool {
     let Some(repeat) = &block.repeat else { return false };
     let text = day.to_string();
-    first_day(&block.time).is_ok_and(|first| {
-        let weeks_later = (monday_of(day) - monday_of(first)).num_weeks();
-        first <= day && weeks_later % i64::from(repeat.weeks.unwrap_or(1).max(1)) == 0
-    }) && repeat.until.as_ref().is_none_or(|until| text <= *until)
-        && is_repeat_day(repeat, day)
+    first_day(&block.time).is_ok_and(|first| first <= day && is_repeat_day(repeat, first, day))
+        && repeat.until.as_ref().is_none_or(|until| text <= *until)
         && !block.skipped.contains(&text)
 }
 
-/// Whether `day` is one of the days of the week or month, in any week.
-fn is_repeat_day(repeat: &Repeat, day: NaiveDate) -> bool {
+/// Whether `day` is one that `repeat` means. Weeks count from the one with `from`.
+fn is_repeat_day(repeat: &Repeat, from: NaiveDate, day: NaiveDate) -> bool {
     match repeat.month_day {
         Some(wanted) => {
             let is_last = (day + Days::new(1)).day() == 1;
             day.day() == u32::from(wanted) || (is_last && day.day() < u32::from(wanted))
         }
-        None => repeat.days.contains(&weekday(day)),
+        None => {
+            let weeks_later = (monday_of(day) - monday_of(from)).num_weeks();
+            repeat.days.contains(&weekday(day)) && weeks_later % i64::from(weeks(repeat)) == 0
+        }
     }
+}
+
+/// Every how many weeks it repeats.
+fn weeks(repeat: &Repeat) -> u8 {
+    repeat.weeks.unwrap_or(1).max(1)
 }
 
 fn monday_of(day: NaiveDate) -> NaiveDate {
@@ -233,8 +238,9 @@ fn first_time(time: BlockTime, repeat: Option<Repeat>) -> Result<(BlockTime, Opt
     }
     repeat.weeks = repeat.weeks.filter(|weeks| *weeks > 1);
     let from = first_day(&time)?;
-    // No month is longer.
-    let Some(first) = from.iter_days().take(31).find(|day| is_repeat_day(&repeat, *day)) else {
+    // The days of this week may have passed, so the first can be in the next one that counts.
+    let days = if repeat.month_day.is_some() { 31 } else { 7 * (usize::from(weeks(&repeat)) + 1) };
+    let Some(first) = from.iter_days().take(days).find(|day| is_repeat_day(&repeat, from, *day)) else {
         return Ok((time, None));
     };
     if let Some(until) = &repeat.until
@@ -408,7 +414,7 @@ fn take_out(block: &mut TimeBlock, day: NaiveDate, scope: RepeatScope, now: Date
 fn has_entries(block: &TimeBlock) -> bool {
     let Some(repeat) = &block.repeat else { return true };
     // Each stretch of this many days has an entry, unless it was skipped.
-    let stretch = if repeat.month_day.is_some() { 31 } else { 7 * usize::from(repeat.weeks.unwrap_or(1)) };
+    let stretch = if repeat.month_day.is_some() { 31 } else { 7 * usize::from(weeks(repeat)) };
     let limit = stretch * (block.skipped.len() + 1);
     let until = repeat.until.as_deref().map(parse_date);
     first_day(&block.time).is_ok_and(|first| {
