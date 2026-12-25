@@ -1,4 +1,4 @@
-import type { BlockChanges, BlocksData, NewBlock, NewWork, RepeatScope, TimeBlock, WorkChanges, WorkedData } from '@/types';
+import type { BlockChanges, BlocksData, FocusData, NewBlock, NewWork, RepeatScope, TimeBlock, WorkChanges, WorkedData } from '@/types';
 import { request } from './request';
 
 /** Which entries of a repeating block a request is about: the one on `date`, or also the later ones. */
@@ -17,6 +17,8 @@ export const blocksApi = {
   /** The blocks between two RFC 3339 times. */
   get: async (start: string, end: string) =>
     (await request<BlocksData>('GET', `/blocks?${new URLSearchParams({ start, end })}`)).blocks,
+  /** What is planned for now. */
+  focus: () => request<FocusData>('GET', '/focus'),
   /** When tasks were being worked on between two RFC 3339 times. */
   worked: async (start: string, end: string) =>
     (await request<WorkedData>('GET', `/worked?${new URLSearchParams({ start, end })}`)).sessions,

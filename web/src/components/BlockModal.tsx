@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import type { BlockTime, DayPart, RepeatScope, Task, TimeBlock, Weekday } from '@/types';
 import { dateText, dayPartNames, dayPartOrder, looseTime, localDate, timeOnDay, timeText, weekdayName, weekdayOf, weekdays } from '@/lib/calendar';
 import { useCalendar } from '@/store/useCalendar';
+import { useStore } from '@/store/useStore';
 import { Field, inputClass, Modal, primaryButtonClass, secondaryButtonClass } from './Modal';
 
 interface BlockModalProps {
@@ -34,6 +35,7 @@ function soon(): { start: Date; end: Date } {
 
 export const BlockModal: React.FC<BlockModalProps> = ({ block, suggested, taskId = '', tasks, task, onAddWork, onOpenTask, onClose }) => {
   const { add, change, remove } = useCalendar();
+  const { contexts } = useStore();
   const [initial] = useState(() => {
     const time = block?.time ?? suggested;
     const { start, end } = time?.kind === 'fixed' ? { start: new Date(time.start), end: new Date(time.end) } : soon();
@@ -48,6 +50,7 @@ export const BlockModal: React.FC<BlockModalProps> = ({ block, suggested, taskId
   const [chosenTask, setChosenTask] = useState(taskId);
   const [title, setTitle] = useState(block?.title ?? '');
   const [note, setNote] = useState(block?.note ?? '');
+  const [laneIds, setLaneIds] = useState(block?.contextIds ?? []);
   const [kind, setKind] = useState(initial.kind);
   const [date, setDate] = useState(initial.date);
   const [start, setStart] = useState(initial.start);
@@ -71,10 +74,12 @@ export const BlockModal: React.FC<BlockModalProps> = ({ block, suggested, taskId
     const repeat = canSetRepeat && (repeats || block?.repeat)
       ? { repeat: { days: repeats ? days : [], ...(until && { until }) } }
       : {};
+    // Swimlanes that were deleted since don't count.
+    const contextIds = laneIds.filter(id => contexts.some(c => c.id === id));
     if (block) {
-      change(block, { time, ...repeat, ...(isForTask ? { note } : { title }) }, scope);
+      change(block, { time, ...repeat, ...(isForTask ? { note } : { title, contextIds }) }, scope);
     } else {
-      add({ ...(isForTask ? { taskId: chosenTask, note } : { title }), time, ...repeat });
+      add({ ...(isForTask ? { taskId: chosenTask, note } : { title, ...(contextIds.length > 0 && { contextIds }) }), time, ...repeat });
     }
     onClose();
   };
@@ -134,6 +139,14 @@ export const BlockModal: React.FC<BlockModalProps> = ({ block, suggested, taskId
           )}
         </div>
 
+        {!isForTask && kind === 'fixed' && contexts.length > 0 && (
+          <div>
+            <p className="mb-1 text-xs font-medium text-neutral-500 uppercase">Swimlanes to focus (optional)</p>
+            <Choices label="Swimlanes to focus" options={contexts} chosen={laneIds} onChange={setLaneIds} />
+            <p className="mt-1 text-xs text-neutral-500">While this entry runs, the board folds the other swimlanes.</p>
+          </div>
+        )}
+
         {canSetRepeat && (
           <div className="space-y-3">
             <label className="flex items-center gap-2 text-sm text-neutral-300">
@@ -142,23 +155,12 @@ export const BlockModal: React.FC<BlockModalProps> = ({ block, suggested, taskId
             </label>
             {repeats && (
               <>
-                <div role="group" aria-label="Days to repeat on" className="flex flex-wrap gap-1.5">
-                  {weekdays.map(day => {
-                    const on = days.includes(day);
-                    return (
-                      <button
-                        key={day}
-                        type="button"
-                        aria-pressed={on}
-                        aria-label={weekdayName(day, 'long')}
-                        onClick={() => setChosenDays(on ? days.filter(d => d !== day) : [...days, day])}
-                        className={`px-2.5 py-1.5 text-sm rounded-md border transition-colors ${on ? 'bg-blue-600 border-blue-600 text-white' : 'bg-neutral-800 border-neutral-700 text-neutral-400 hover:text-neutral-200'}`}
-                      >
-                        {weekdayName(day, 'short')}
-                      </button>
-                    );
-                  })}
-                </div>
+                <Choices
+                  label="Days to repeat on"
+                  options={weekdays.map(day => ({ id: day, name: weekdayName(day, 'short'), fullName: weekdayName(day, 'long') }))}
+                  chosen={days}
+                  onChange={setChosenDays}
+                />
                 <Field label="Last day (optional)">
                   <input type="date" value={until} min={date} onChange={e => setUntil(e.target.value)} className={inputClass} />
                 </Field>
@@ -191,6 +193,34 @@ export const BlockModal: React.FC<BlockModalProps> = ({ block, suggested, taskId
     </Modal>
   );
 };
+
+/** Buttons of which any number can be on. */
+function Choices<Id extends string>({ label, options, chosen, onChange }: {
+  label: string;
+  options: { id: Id; name: string; fullName?: string }[];
+  chosen: Id[];
+  onChange: (chosen: Id[]) => void;
+}) {
+  return (
+    <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">
+      {options.map(({ id, name, fullName }) => {
+        const on = chosen.includes(id);
+        return (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={on}
+            aria-label={fullName}
+            onClick={() => onChange(on ? chosen.filter(c => c !== id) : [...chosen, id])}
+            className={`max-w-full truncate px-2.5 py-1.5 text-sm rounded-md border transition-colors ${on ? 'bg-blue-600 border-blue-600 text-white' : 'bg-neutral-800 border-neutral-700 text-neutral-400 hover:text-neutral-200'}`}
+          >
+            {name}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 /** Asks which entries of a repeating block a change is for. */
 const ScopeChoice: React.FC<{ scope: RepeatScope; onChange: (scope: RepeatScope) => void }> = ({ scope, onChange }) => (

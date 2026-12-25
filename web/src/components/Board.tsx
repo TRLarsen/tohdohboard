@@ -22,8 +22,10 @@ import {
   sortableKeyboardCoordinates,
 } from '@dnd-kit/sortable';
 import { useStore } from '@/store/useStore';
+import { useFocus } from '@/store/useFocus';
 import { usePlanning } from '@/store/usePlanning';
-import { withFields, type TaskFields } from '@/lib/board';
+import { goalsInFocus } from '@/lib/focus';
+import { doneColumnId, withFields, type TaskFields } from '@/lib/board';
 import { Swimlane } from './Swimlane';
 import { Task, Context, Column as ColumnType } from '@/types';
 import { TaskCard } from './TaskCard';
@@ -33,6 +35,7 @@ import { ColumnModal } from './ColumnModal';
 import { SaveNotice } from './SaveNotice';
 import { ArchiveModal } from './ArchiveModal';
 import { PlanningPanel } from './PlanningPanel';
+import { FocusBar } from './FocusBar';
 import { Plus, LayoutGrid, Settings, X, Columns, Archive, CalendarDays } from 'lucide-react';
 
 // Loads when the calendar is first opened.
@@ -76,9 +79,12 @@ export const Board: React.FC = () => {
     setArchiveOpen,
     editMode,
     setEditMode,
+    collapsedLanes,
+    toggleLaneCollapsed,
     serverChanges
   } = useStore();
   const { planning, sprintOnly, load: loadPlanning, setInSprint } = usePlanning();
+  const { focus, isOn: focusIsOn, toggledLanes, toggleLane, load: loadFocus } = useFocus();
 
   const [showsCalendar, setShowsCalendar] = useState(readShowsCalendar);
   const [activeTask, setActiveTask] = useState<Task | null>(null);
@@ -114,6 +120,25 @@ export const Board: React.FC = () => {
     loadPlanning();
   }, [loadPlanning, serverChanges]);
 
+  // A block can start or end at any time. Not while something is dragged: folding its swimlane
+  // would end that.
+  const isDragging = !!activeTask || !!activeSwimlane;
+  useEffect(() => {
+    if (isDragging) return;
+    const check = () => {
+      if (document.visibilityState === 'visible') loadFocus();
+    };
+    check();
+    const timer = setInterval(check, 30_000);
+    document.addEventListener('visibilitychange', check);
+    window.addEventListener('focus', check);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', check);
+      window.removeEventListener('focus', check);
+    };
+  }, [loadFocus, isDragging, serverChanges]);
+
   // Show changes from other devices when the user comes back. Switching tabs changes the
   // visibility, switching windows only the focus.
   useEffect(() => {
@@ -140,6 +165,12 @@ export const Board: React.FC = () => {
 
   const sprintTaskIds = sprintOnly && planning?.sprint && new Set(planning.sprint.tasks.map(t => t.taskId));
   const visibleTasks = sprintTaskIds ? tasks.filter(t => sprintTaskIds.has(t.id)) : tasks;
+
+  const focusedLanes = focusIsOn && !editMode ? focus.contextIds.filter(id => contexts.some(c => c.id === id)) : [];
+  const hasFocus = focusedLanes.length > 0;
+  // While something is in focus, folding by hand is only for as long, so that the usual state returns.
+  const isCollapsed = (id: string) =>
+    (hasFocus ? focusedLanes.includes(id) === toggledLanes.includes(id) : collapsedLanes.includes(id));
 
   const show = (view: 'board' | 'calendar') => {
     setShowsCalendar(view === 'calendar');
@@ -337,7 +368,11 @@ export const Board: React.FC = () => {
         </div>
       </header>
 
-      {!editMode && !showsCalendar && <PlanningPanel />}
+      {!editMode && <FocusBar />}
+
+      {!editMode && !showsCalendar && (
+        <PlanningPanel focusedGoals={hasFocus ? goalsInFocus(planning?.goals ?? [], tasks, focusedLanes, doneColumnId(columns)) : undefined} />
+      )}
 
       {showsCalendar ? <CalendarView tasks={visibleTasks} onOpenTask={handleTaskClick} /> : <DndContext
         sensors={sensors}
@@ -355,6 +390,8 @@ export const Board: React.FC = () => {
                   context={context}
                   columns={columns}
                   tasks={visibleTasks}
+                  collapsed={isCollapsed(context.id)}
+                  onToggleCollapsed={() => (hasFocus ? toggleLane : toggleLaneCollapsed)(context.id)}
                   onAddTask={handleAddTask}
                   onTaskClick={handleTaskClick}
                   onManageContext={handleManageContext}

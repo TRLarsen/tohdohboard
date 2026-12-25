@@ -3,6 +3,7 @@ import type { BlockChanges, NewBlock, NewWork, RepeatScope, TimeBlock, WorkChang
 import { dayOf, entryKey, toRfc3339 } from '@/lib/calendar';
 import { blocksApi } from '@/lib/storage/blocksApi';
 import { RefusedError } from '@/lib/storage/request';
+import { useFocus } from './useFocus';
 import { useStore } from './useStore';
 
 const CHANGE_FAILED = "Your change to the calendar couldn't be saved. Check your connection and try again.";
@@ -61,6 +62,7 @@ export const useCalendar = create<CalendarState>((set, get) => {
     } finally {
       unsaved--;
       get().load();
+      useFocus.getState().load();
     }
   };
 
@@ -92,9 +94,9 @@ export const useCalendar = create<CalendarState>((set, get) => {
       const now = new Date().toISOString();
       const task = useStore.getState().tasks.find(t => t.id === block.taskId);
       const shown = { ...block, id: `unsaved-${nextTemporaryId++}`, title: task?.title ?? block.title ?? '', createdAt: now, updatedAt: now };
-      // The server has to know the task, so it gets unsaved board changes first.
+      // The server has to know the task and the swimlanes, so it gets unsaved board changes first.
       const request = async () => {
-        if (block.taskId) await useStore.getState().flushInOrder();
+        if (block.taskId || block.contextIds) await useStore.getState().flushInOrder();
         await blocksApi.add(block);
       };
       return save([...get().blocks, shown], request);
@@ -105,7 +107,10 @@ export const useCalendar = create<CalendarState>((set, get) => {
       const key = entryKey(block);
       return save(
         get().blocks.map(b => (entryKey(b) === key ? { ...b, ...changes } : b)),
-        () => blocksApi.change(block.id, changes, entriesOf(block, scope)),
+        async () => {
+          if (changes.contextIds) await useStore.getState().flushInOrder();
+          await blocksApi.change(block.id, changes, entriesOf(block, scope));
+        },
       );
     },
 

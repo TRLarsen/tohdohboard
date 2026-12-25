@@ -13,6 +13,8 @@ interface SwimlaneProps {
   context: Context;
   columns: ColumnType[];
   tasks: Task[];
+  collapsed: boolean;
+  onToggleCollapsed: () => void;
   onAddTask: (status: string, contextId: string) => void;
   onTaskClick: (task: Task) => void;
   onManageContext: (context: Context) => void;
@@ -22,12 +24,13 @@ export const Swimlane: React.FC<SwimlaneProps> = ({
   context, 
   columns,
   tasks, 
+  collapsed,
+  onToggleCollapsed,
   onAddTask, 
   onTaskClick,
   onManageContext 
 }) => {
-  const { editMode, collapsedLanes, toggleLaneCollapsed, archiveTasks } = useStore();
-  const collapsed = collapsedLanes.includes(context.id);
+  const { editMode, archiveTasks } = useStore();
   const laneTasks = tasks.filter(t => t.contextId === context.id);
   const doneId = doneColumnId(columns);
   const bodyId = `swimlane-body-${context.id}`;
@@ -70,7 +73,7 @@ export const Swimlane: React.FC<SwimlaneProps> = ({
           )}
           <button
             type="button"
-            onClick={() => toggleLaneCollapsed(context.id)}
+            onClick={onToggleCollapsed}
             aria-expanded={!collapsed}
             aria-controls={bodyId}
             aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${context.name}`}

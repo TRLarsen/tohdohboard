@@ -9,6 +9,15 @@ TohdohBoard is a flexible task management tool that organizes tasks into both Sw
 
 Click the arrow next to a swimlane's name to collapse it. Collapsed swimlanes are remembered per device, not on the board.
 
+## Focus
+
+While something in the calendar runs, the board shows what it is about: its swimlanes are unfolded and the others folded, and goals without unfinished tasks in them are faded.
+
+- An entry for a task focuses the swimlane of the task. For another entry, such as "Work", choose the swimlanes in its dialog. Without any, it focuses nothing.
+- If several entries run at once, the swimlanes of all of them are in focus. Entries without a set time don't count.
+- A line above the board says what runs and until when. Clear **Focus on …** there to see everything as usual; this device remembers that until you turn it on again.
+- You can still fold and unfold swimlanes meanwhile. When the focus changes or ends, they go back to how they were.
+
 ## Archiving Tasks
 
 - **Archive** in a swimlane's Done column archives that swimlane's done tasks. A single task can be archived from its dialog.
