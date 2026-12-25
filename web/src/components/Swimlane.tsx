@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useLayoutEffect, useRef } from 'react';
 import { Context, Task, Column as ColumnType } from '@/types';
 import { Column } from './Column';
 import { Settings, GripVertical, ChevronDown } from 'lucide-react';
@@ -13,21 +13,38 @@ interface SwimlaneProps {
   context: Context;
   columns: ColumnType[];
   tasks: Task[];
+  collapsed: boolean;
+  onToggleCollapsed: () => void;
   onAddTask: (status: string, contextId: string) => void;
   onTaskClick: (task: Task) => void;
   onManageContext: (context: Context) => void;
 }
 
+/** The columns. If they are folded while the keyboard focus is in them, it moves to the button that unfolds them. */
+const LaneBody: React.FC<{ id: string; children: React.ReactNode }> = ({ id, children }) => {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const body = ref.current;
+    return () => {
+      if (body?.contains(document.activeElement)) {
+        document.querySelector<HTMLElement>(`[aria-controls="${window.CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+      }
+    };
+  }, [id]);
+  return <div ref={ref} id={id} className="flex gap-4 overflow-x-auto pb-4 snap-x">{children}</div>;
+};
+
 export const Swimlane: React.FC<SwimlaneProps> = ({ 
   context, 
   columns,
   tasks, 
+  collapsed,
+  onToggleCollapsed,
   onAddTask, 
   onTaskClick,
   onManageContext 
 }) => {
-  const { editMode, collapsedLanes, toggleLaneCollapsed, archiveTasks } = useStore();
-  const collapsed = collapsedLanes.includes(context.id);
+  const { editMode, archiveTasks } = useStore();
   const laneTasks = tasks.filter(t => t.contextId === context.id);
   const doneId = doneColumnId(columns);
   const bodyId = `swimlane-body-${context.id}`;
@@ -70,7 +87,7 @@ export const Swimlane: React.FC<SwimlaneProps> = ({
           )}
           <button
             type="button"
-            onClick={() => toggleLaneCollapsed(context.id)}
+            onClick={onToggleCollapsed}
             aria-expanded={!collapsed}
             aria-controls={bodyId}
             aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${context.name}`}
@@ -97,7 +114,7 @@ export const Swimlane: React.FC<SwimlaneProps> = ({
       </div>
       
       {!collapsed && (
-        <div id={bodyId} className="flex gap-4 overflow-x-auto pb-4 snap-x">
+        <LaneBody id={bodyId}>
           {columns.map(column => {
             const columnTasks = laneTasks.filter(t => t.status === column.id);
             return (
@@ -113,7 +130,7 @@ export const Swimlane: React.FC<SwimlaneProps> = ({
               />
             );
           })}
-        </div>
+        </LaneBody>
       )}
     </div>
   );

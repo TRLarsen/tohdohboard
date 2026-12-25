@@ -1,8 +1,9 @@
 import { create } from 'zustand';
-import type { BlockChanges, EventsData, NewBlock, NewWork, RepeatScope, TimeBlock, WorkChanges, WorkSession } from '@/types';
+import type { BlockChanges, CalendarEvent, EventsData, NewBlock, NewWork, RepeatScope, TimeBlock, WorkChanges, WorkSession } from '@/types';
 import { dayOf, entryKey, toRfc3339 } from '@/lib/calendar';
 import { blocksApi } from '@/lib/storage/blocksApi';
 import { RefusedError } from '@/lib/storage/request';
+import { useFocus } from './useFocus';
 import { useStore } from './useStore';
 
 const CHANGE_FAILED = "Your change to the calendar couldn't be saved. Check your connection and try again.";
@@ -47,6 +48,8 @@ interface CalendarState {
   addWork: (work: NewWork) => Promise<boolean>;
   changeWork: (id: string, changes: WorkChanges) => Promise<boolean>;
   removeWork: (id: string) => Promise<boolean>;
+  /** Sets which swimlanes the events with this title in this calendar focus. Shown when saved. */
+  setEventLanes: (event: CalendarEvent, contextIds: string[]) => Promise<boolean>;
 }
 
 export const useCalendar = create<CalendarState>((set, get) => {
@@ -65,10 +68,13 @@ export const useCalendar = create<CalendarState>((set, get) => {
     } catch (error) {
       console.error('Failed to change the calendar', error);
       useStore.setState({ saveNotice: error instanceof RefusedError ? error.message : CHANGE_FAILED });
+      // Such as a swimlane or a task that was deleted on another device.
+      if (error instanceof RefusedError) useStore.getState().refresh();
       return false;
     } finally {
       unsaved--;
       get().load();
+      useFocus.getState().load();
     }
   };
 
@@ -123,9 +129,9 @@ export const useCalendar = create<CalendarState>((set, get) => {
       const now = new Date().toISOString();
       const task = useStore.getState().tasks.find(t => t.id === block.taskId);
       const shown = { ...block, id: `unsaved-${nextTemporaryId++}`, title: task?.title ?? block.title ?? '', createdAt: now, updatedAt: now };
-      // The server has to know the task, so it gets unsaved board changes first.
+      // The server has to know the task and the swimlanes, so it gets unsaved board changes first.
       const request = async () => {
-        if (block.taskId) await useStore.getState().flushInOrder();
+        if (block.taskId || block.contextIds) await useStore.getState().flushInOrder();
         await blocksApi.add(block);
       };
       return save([...get().blocks, shown], request);
@@ -136,7 +142,10 @@ export const useCalendar = create<CalendarState>((set, get) => {
       const key = entryKey(block);
       return save(
         get().blocks.map(b => (entryKey(b) === key ? { ...b, ...changes } : b)),
-        () => blocksApi.change(block.id, changes, entriesOf(block, scope)),
+        async () => {
+          if (changes.contextIds) await useStore.getState().flushInOrder();
+          await blocksApi.change(block.id, changes, entriesOf(block, scope));
+        },
       );
     },
 
@@ -151,5 +160,20 @@ export const useCalendar = create<CalendarState>((set, get) => {
     }),
     changeWork: (id, changes) => save(get().blocks, () => blocksApi.changeWork(id, changes)),
     removeWork: id => save(get().blocks, () => blocksApi.deleteWork(id)),
+    setEventLanes: async ({ calendarId, title }, contextIds) => {
+      const saved = await save(get().blocks, async () => {
+        await useStore.getState().flushInOrder();
+        await blocksApi.setEventLanes({ calendarId, title, contextIds });
+      });
+      const { google } = get();
+      if (saved && google) {
+        // Shown at once, so that opening an event again doesn't start from the old ones.
+        const key = title.trim().toLowerCase();
+        const events = google.events.map(e => (e.calendarId === calendarId && e.title.trim().toLowerCase() === key ? { ...e, contextIds } : e));
+        set({ google: { ...google, events } });
+      }
+      get().loadEvents();
+      return saved;
+    },
   };
 });

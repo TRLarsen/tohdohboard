@@ -5,12 +5,12 @@ use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{any, delete, get, patch, post};
+use axum::routing::{any, delete, get, patch, post, put};
 use axum::{Json, Router};
 use chrono::Utc;
 use serde_json::{Value, json};
 use tohdohboard_types::{
-    ArchivedCount, BlockChanges, BlocksData, EndSprint, EventsData, GoalChanges, NewBlock,
+    ArchivedCount, BlockChanges, BlocksData, EndSprint, EventLanes, EventsData, FocusData, GoalChanges, NewBlock,
     NewProgress, NewSprint, NewWork, PlanningData, RestoredCount, SettingsChanges, SprintChanges,
     TaskIds, TimeBlock, WorkChanges, WorkedData,
 };
@@ -20,6 +20,7 @@ use tower_http::services::{ServeDir, ServeFile};
 use crate::AppState;
 use crate::archive;
 use crate::blocks::{self, Period, Selection};
+use crate::focus;
 use crate::moves::{self, Stay};
 use crate::planning::{self, Planning, Refusal, Tasks};
 use crate::store::{Board, BoardFiles};
@@ -44,7 +45,15 @@ pub fn router(state: AppState) -> Router {
     // able to read someone's calendar. The web app comes from this server, except
     // with `npm run dev`.
     let events_cors = CorsLayer::new()
-        .allow_origin(["http://localhost:3000", "http://127.0.0.1:3000"].map(HeaderValue::from_static));
+        .allow_origin(["http://localhost:3000", "http://127.0.0.1:3000"].map(HeaderValue::from_static))
+        .allow_methods([Method::GET, Method::PUT])
+        .allow_headers([header::CONTENT_TYPE]);
+    let events = Router::new()
+        .route("/api/events", get(get_events))
+        .route("/api/events/lanes", put(put_event_lanes))
+        // Has the titles of events.
+        .route("/api/focus", get(get_focus))
+        .layer(events_cors);
     let web_dir = state.config.web_dir.clone();
     let api = Router::new()
         .route("/api/data", get(get_data).put(put_data))
@@ -68,7 +77,7 @@ pub fn router(state: AppState) -> Router {
         // Keeps mistyped API paths from being answered by the web app.
         .route("/api/*path", any(|| async { StatusCode::NOT_FOUND }))
         .layer(cors)
-        .route("/api/events", get(get_events).layer(events_cors))
+        .merge(events)
         .layer(middleware::from_fn(log_request))
         .with_state(state);
     match web_dir {
@@ -468,6 +477,17 @@ async fn get_blocks(
     Ok(Json(BlocksData { blocks }))
 }
 
+/// `GET /api/focus`: the swimlanes that are planned for now.
+async fn get_focus(State(state): State<AppState>, board: Board) -> Result<Json<FocusData>, AppError> {
+    let (stored, doc) = board.with_files(|files| Ok((files.read_blocks()?, files.read_board()?))).await?;
+    let mut events = Vec::new();
+    if !stored.event_lanes.is_empty() {
+        events = state.calendar.events_soon(focus::day_around(Utc::now())).await;
+        focus::add_lanes(&mut events, &stored.event_lanes);
+    }
+    Ok(Json(focus::at(stored.blocks, events, &doc, Utc::now())))
+}
+
 /// `GET /api/worked?start=&end=`: when tasks were worked on.
 async fn get_worked(
     board: Board,
@@ -531,9 +551,27 @@ fn recorded_work(files: &BoardFiles) -> anyhow::Result<Vec<Stay>> {
 /// calendars. Calendars that can't be read are reported in the reply.
 async fn get_events(
     State(state): State<AppState>,
+    board: Board,
     Query(period): Query<Period>,
 ) -> Result<Json<EventsData>, AppError> {
-    Ok(Json(state.calendar.events(&period.parse()?).await))
+    let period = period.parse()?;
+    let rules = board.with_files(|files| files.read_blocks()).await?.event_lanes;
+    let mut data = state.calendar.events(&period).await;
+    focus::add_lanes(&mut data.events, &rules);
+    Ok(Json(data))
+}
+
+/// `PUT /api/events/lanes`: sets which swimlanes events with a title focus. This
+/// is stored here; the calendar itself doesn't change.
+async fn put_event_lanes(board: Board, Json(body): Json<EventLanes>) -> Result<StatusCode, AppError> {
+    board
+        .with_files(move |files| {
+            let mut stored = files.read_blocks()?;
+            focus::set_event_lanes(&mut stored, body, &files.read_board()?)?;
+            files.write_blocks(&stored)
+        })
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// `POST /api/blocks`: sets time aside. Answers with the new block.
@@ -563,7 +601,7 @@ async fn patch_block(
     let block = board
         .with_files(move |files| {
             let mut stored = files.read_blocks()?;
-            let block = blocks::change(&mut stored, &id, &selection, body, Utc::now())?;
+            let block = blocks::change(&mut stored, &id, &selection, body, &files.read_board()?, Utc::now())?;
             files.write_blocks(&stored)?;
             Ok(block)
         })

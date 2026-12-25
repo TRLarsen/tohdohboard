@@ -144,8 +144,8 @@ archived or deleted.
 | Route | Body | Response |
 |---|---|---|
 | `GET /api/blocks?start=&end=` | | `{ "blocks": [...] }` for a period of at most 100 days |
-| `POST /api/blocks` | `taskId` or `title`, `time`, optionally a `note`, and `repeat` if it repeats | The new block |
-| `PATCH /api/blocks/{id}` | `time`, `note`, `repeat`, or `title` if it has no task | The changed block |
+| `POST /api/blocks` | `taskId` or `title`, `time`, optionally a `note`, `contextIds`, and `repeat` if it repeats | The new block |
+| `PATCH /api/blocks/{id}` | `time`, `note`, `repeat`, and `title` or `contextIds` if it has no task | The changed block |
 | `DELETE /api/blocks/{id}` | | |
 
 `time` is `{ "kind": "fixed", "start", "end", "timeZone" }` with times such as
@@ -159,6 +159,15 @@ clocks change. `GET` returns it once for each time in the period, always with th
 same `id`. To change or delete entries, add `?date=2026-01-05&scope=one` or
 `scope=later` to the URL. `one` turns that entry into a block of its own; `later`
 leaves the entries before it as they were.
+
+### Focus
+
+`GET /api/focus` says what is planned for now, so that every client can focus the
+same swimlanes: `{ "contextIds": ["work"], "reasons": [{ "title", "end" }] }`. A
+block for a task counts for the task's swimlane. Another block, such as "Work",
+counts for the swimlanes in its `contextIds`. If several blocks run at once, the
+swimlanes of all of them are in focus. Loose blocks never count, because they
+have no set time. Browsers give the answer only to the web app, as with events.
 
 ## Google Calendar
 
@@ -192,6 +201,12 @@ that couldn't be read. Events are read again after a minute, so a change in Goog
 takes about that long to show. Cancelled events, declined invitations and working
 locations are left out. An event marked as private has no title unless you share
 the calendar as **Make changes and see event details** or higher.
+
+An event can focus swimlanes like a time block does (see [Focus](#focus)). Send
+`PUT /api/events/lanes` with `{ "calendarId", "title", "contextIds" }`. It counts
+for all events with that title in that calendar, whether they repeat or not, and
+is stored in `blocks.json`; an empty list removes it. `GET /api/events` returns
+the swimlanes of an event as its `contextIds`. All-day events never focus anything.
 
 There is no authentication, so everyone who can reach the server can read these
 events. Unlike the rest of the API, browsers don't give them to other websites,

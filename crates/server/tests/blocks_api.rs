@@ -263,3 +263,38 @@ async fn worked_time_can_be_corrected() {
     assert_eq!(worked().await, Vec::<Value>::new());
     assert_eq!(t.send("DELETE", &uri(&sessions[1]), &[], None).await.status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn blocks_can_focus_swimlanes() {
+    let t = TestApp::new("");
+    let board = json!({ "tasks": [{ "id": "a", "title": "Essay", "contextId": "school" }], "contexts": [{ "id": "work" }, { "id": "school" }] });
+    send(&t, "PUT", "/api/data", board).await;
+    assert_eq!(t.get("/api/focus").await.json(), json!({ "contextIds": [], "reasons": [] }));
+
+    let hours_from_now = |hours: i64| (chrono::Utc::now() + chrono::Duration::hours(hours)).to_rfc3339();
+    let end = hours_from_now(1);
+    let time = fixed(&hours_from_now(-1), &end);
+    let block = add(&t, json!({ "title": "Job", "time": time, "contextIds": ["work", "work"] })).await;
+    assert_eq!(block["contextIds"], json!(["work"]));
+    assert_eq!(t.get("/api/focus").await.json(), json!({ "contextIds": ["work"], "reasons": [{ "title": "Job", "end": end }] }));
+
+    let url = format!("/api/blocks/{}", block["id"].as_str().unwrap());
+    send(&t, "PATCH", &url, json!({ "title": "Study" })).await;
+    let changed = send(&t, "PATCH", &url, json!({ "contextIds": ["school"] })).await.json();
+    assert_eq!((&changed["title"], &changed["contextIds"]), (&json!("Study"), &json!(["school"])));
+    assert_eq!(send(&t, "PATCH", &url, json!({ "contextIds": ["gone"] })).await.status, StatusCode::UNPROCESSABLE_ENTITY);
+    // A client that doesn't know yet that a swimlane was deleted can still save the block.
+    send(&t, "PUT", "/api/data", json!({ "tasks": [{ "id": "a", "title": "Essay", "contextId": "school" }], "contexts": [{ "id": "work" }] })).await;
+    let changed = send(&t, "PATCH", &url, json!({ "contextIds": ["school", "work"] })).await.json();
+    assert_eq!(changed["contextIds"], json!(["work"]));
+    send(&t, "PUT", "/api/data", json!({ "tasks": [{ "id": "a", "title": "Essay", "contextId": "school" }], "contexts": [{ "id": "work" }, { "id": "school" }] })).await;
+    assert_eq!(send(&t, "PATCH", &url, json!({ "contextIds": [] })).await.json()["contextIds"], Value::Null);
+    assert_eq!(t.get("/api/focus").await.json()["contextIds"], json!([]));
+
+    // A block for a task is about the swimlane that the task is in.
+    let block = add(&t, json!({ "taskId": "a", "time": time, "contextIds": ["work"] })).await;
+    assert_eq!(block["contextIds"], Value::Null);
+    assert_eq!(t.get("/api/focus").await.json()["contextIds"], json!(["school"]));
+    let url = format!("/api/blocks/{}", block["id"].as_str().unwrap());
+    assert_eq!(send(&t, "PATCH", &url, json!({ "contextIds": ["work"] })).await.status, StatusCode::UNPROCESSABLE_ENTITY);
+}

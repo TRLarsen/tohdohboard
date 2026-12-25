@@ -9,6 +9,16 @@ TohdohBoard is a flexible task management tool that organizes tasks into both Sw
 
 Click the arrow next to a swimlane's name to collapse it. Collapsed swimlanes are remembered per device, not on the board.
 
+## Focus
+
+While something in the calendar runs, the board shows what it is about: its swimlanes are unfolded and the others folded, and goals without unfinished tasks in them are faded.
+
+- An entry for a task focuses the swimlane of the task. For another entry, such as "Work", choose the swimlanes in its dialog. Without any, it focuses nothing.
+- An event from Google Calendar can focus swimlanes too: click it in the calendar and choose them. That counts for every event with the same name in that calendar, and is stored by TohdohBoard only.
+- If several entries run at once, the swimlanes of all of them are in focus. Entries without a set time and events that take whole days don't count.
+- A line above the board says what runs and until when. Clear **Focus on …** there to see everything as usual; this device remembers that until you turn it on again.
+- You can still fold and unfold swimlanes meanwhile. When the focus changes or ends, they go back to how they were.
+
 ## Archiving Tasks
 
 - **Archive** in a swimlane's Done column archives that swimlane's done tasks. A single task can be archived from its dialog.
@@ -47,7 +57,7 @@ A sprint is a fixed period, two weeks by default, with the tasks you choose for 
 - The line of a task runs from its start date to its deadline, with a mark at each. A side without a date has no mark. After the deadline the line is dashed and red.
 - Dashed boxes are planned time, and filled ones are worked time: the time the task was in the Doing column. Another column can be chosen in the settings, and work after the deadline is red.
 - When you work on several tasks at once, the time is split evenly between them. With up to three days, the box is then lower: at half the height, half of the time counts. A short task within a long one pauses the long one instead: one that takes up to 30 minutes, or less than a quarter of the time.
-- With up to three days, planned time is above the line and worked time below it. The longer views group tasks by swimlane and goal. At first only the swimlane of the task you are working on is unfolded, or the one with the most tasks if none is in the Doing column. Click any swimlane to fold or unfold it, or use **Expand all**.
+- With up to three days, planned time is above the line and worked time below it. The longer views group tasks by swimlane and goal. At first only the swimlane of the task you are working on and those in [focus](#focus) are unfolded, or the one with the most tasks if there are none. Click any swimlane to fold or unfold it, or use **Expand all**.
 - The hours from 8 AM to 8 PM are shown, and more if something is planned or done outside them. **All 24 hours** shows the rest.
 
 To move through time, use **Previous** and **Next**, or the left and right arrow keys. They move by what the view shows: a day, three days, a week, a sprint or a month. The work week moves to the next work week. **Today** goes back.
