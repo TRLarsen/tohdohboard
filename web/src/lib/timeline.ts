@@ -73,30 +73,25 @@ export function step(view: View, anchor: Date, direction: 1 | -1, sprint?: Sprin
 }
 
 /** The scale for `days`, with the hours from 8 to 20 and any others in which something starts or ends. */
-export function scaleFor(days: Date[], blocks: TimeBlock[], sessions: WorkSession[], also: Date[] = []): Scale {
+export function scaleFor(days: Date[], blocks: TimeBlock[], sessions: { start: string; end?: string }[], also: Date[] = []): Scale {
   const end = midnight(days[days.length - 1], 1);
-  const times = [
+  const spans = [
     // "Sleep" would stretch the scale without telling anything.
-    ...blocks.flatMap(b => (b.time.kind === 'fixed' && !isBackdrop(b) ? [[b.time.start, b.time.end]] : [])),
-    ...sessions.map(s => (s.end ? [s.start, s.end] : [s.start])),
-  ].flatMap(([start, stop]) => {
+    ...blocks.flatMap(b => (b.time.kind === 'fixed' && !isBackdrop(b) ? [b.time] : [])),
+    ...sessions,
+  ].map(({ start, end }) => {
     const from = new Date(start);
-    if (!stop) return [from];
-    const to = new Date(stop);
+    if (!end) return { from };
+    const to = new Date(end);
     // What goes on past midnight continues on the next day's line.
-    return dateText(from) === dateText(to) ? [from, to] : [from, midnight(from, 1)];
-  }).concat(also);
-  let [from, to] = [8, 20];
-  for (const time of times) {
-    if (time > end || time < days[0]) continue;
-    const minutes = minuteOfDay(time);
-    if (minutes === 0) {
-      to = 24;
-    } else {
-      from = Math.min(from, Math.floor(minutes / 60));
-      to = Math.max(to, Math.ceil(minutes / 60));
-    }
-  }
+    return { from, to: dateText(from) === dateText(to) ? to : midnight(from, 1) };
+  });
+  const starts = spans.map(s => s.from).filter(d => d >= days[0] && d < end).map(minuteOfDay);
+  // An end at midnight belongs to the day before.
+  const ends = [...spans.flatMap(s => s.to ?? []), ...also].filter(d => d > days[0] && d <= end).map(d => minuteOfDay(d) || DAY);
+  const hours = [...starts, ...ends].map(minutes => minutes / 60);
+  const from = Math.floor(Math.min(8, ...hours));
+  const to = Math.ceil(Math.max(20, ...hours));
   return { days, end, from, to };
 }
 
@@ -354,6 +349,9 @@ export function dueText({ dueDate, dueTime }: Pick<Task, 'dueDate' | 'dueTime'>,
   if (days === 0) return dueTime && localDate(dueDate, dueTime) <= now ? `was due${time}` : `due today${time}`;
   return days === 1 ? `due tomorrow${time}` : `due in ${days} days`;
 }
+
+/** Whether something that takes time falls entirely in hours that aren't shown. */
+export const isOutside = (scale: Scale, [start, end]: [Date, Date]) => position(scale, end) <= position(scale, start);
 
 /** Puts spans that overlap on different levels. Returns the level of each. */
 export function levels(spans: [Date, Date][]): number[] {
