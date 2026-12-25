@@ -6,6 +6,7 @@
 //! They are never stored on disk.
 
 use std::collections::HashMap;
+use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
 
 use tohdohboard_types::{CalendarEvent, EventsData};
@@ -22,6 +23,9 @@ const FRESH: Duration = Duration::from_secs(60);
 /// request would wait again for a source that doesn't answer.
 const RETRY_AFTER: Duration = Duration::from_secs(15);
 
+/// How long [`Calendar::events_soon`] waits.
+const SOON: Duration = Duration::from_secs(1);
+
 /// How many periods are kept in memory.
 const MAX_KEPT: usize = 50;
 
@@ -31,6 +35,8 @@ pub struct Calendar {
     google: Option<Google>,
     calendar_ids: Vec<String>,
     memory: Mutex<Memory>,
+    /// The last answer of [`Calendar::events_soon`].
+    last: std::sync::Mutex<Vec<CalendarEvent>>,
 }
 
 #[derive(Debug, Default)]
@@ -55,6 +61,23 @@ impl Calendar {
             google: google.map(Google::new),
             calendar_ids: google.map(|g| g.calendars.clone()).unwrap_or_default(),
             memory: Mutex::default(),
+            last: std::sync::Mutex::default(),
+        }
+    }
+
+    /// Like [`Calendar::events`], for what can't wait for a slow source: after a
+    /// second it answers with the events from the last time. Reading goes on, so
+    /// the next answer has them.
+    pub async fn events_soon(self: &Arc<Self>, span: Span) -> Vec<CalendarEvent> {
+        let calendar = Arc::clone(self);
+        let reading = tokio::spawn(async move {
+            let events = calendar.events(&span).await.events;
+            calendar.last.lock().unwrap_or_else(PoisonError::into_inner).clone_from(&events);
+            events
+        });
+        match tokio::time::timeout(SOON, reading).await {
+            Ok(Ok(events)) => events,
+            _ => self.last.lock().unwrap_or_else(PoisonError::into_inner).clone(),
         }
     }
 

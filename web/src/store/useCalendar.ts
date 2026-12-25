@@ -58,6 +58,8 @@ export const useCalendar = create<CalendarState>((set, get) => {
     } catch (error) {
       console.error('Failed to change the calendar', error);
       useStore.setState({ saveNotice: error instanceof RefusedError ? error.message : CHANGE_FAILED });
+      // Such as a swimlane or a task that was deleted on another device.
+      if (error instanceof RefusedError) useStore.getState().refresh();
       return false;
     } finally {
       unsaved--;

@@ -471,7 +471,7 @@ async fn get_focus(State(state): State<AppState>, board: Board) -> Result<Json<F
     let (stored, doc) = board.with_files(|files| Ok((files.read_blocks()?, files.read_board()?))).await?;
     let mut events = Vec::new();
     if !stored.event_lanes.is_empty() {
-        events = state.calendar.events(&focus::day_around(Utc::now())).await.events;
+        events = state.calendar.events_soon(focus::day_around(Utc::now())).await;
         focus::add_lanes(&mut events, &stored.event_lanes);
     }
     Ok(Json(focus::at(stored.blocks, events, &doc, Utc::now())))

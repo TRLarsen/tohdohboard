@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useLayoutEffect, useRef } from 'react';
 import { Context, Task, Column as ColumnType } from '@/types';
 import { Column } from './Column';
 import { Settings, GripVertical, ChevronDown } from 'lucide-react';
@@ -19,6 +19,20 @@ interface SwimlaneProps {
   onTaskClick: (task: Task) => void;
   onManageContext: (context: Context) => void;
 }
+
+/** The columns. If they are folded while the keyboard focus is in them, it moves to the button that unfolds them. */
+const LaneBody: React.FC<{ id: string; children: React.ReactNode }> = ({ id, children }) => {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const body = ref.current;
+    return () => {
+      if (body?.contains(document.activeElement)) {
+        document.querySelector<HTMLElement>(`[aria-controls="${window.CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+      }
+    };
+  }, [id]);
+  return <div ref={ref} id={id} className="flex gap-4 overflow-x-auto pb-4 snap-x">{children}</div>;
+};
 
 export const Swimlane: React.FC<SwimlaneProps> = ({ 
   context, 
@@ -100,7 +114,7 @@ export const Swimlane: React.FC<SwimlaneProps> = ({
       </div>
       
       {!collapsed && (
-        <div id={bodyId} className="flex gap-4 overflow-x-auto pb-4 snap-x">
+        <LaneBody id={bodyId}>
           {columns.map(column => {
             const columnTasks = laneTasks.filter(t => t.status === column.id);
             return (
@@ -116,7 +130,7 @@ export const Swimlane: React.FC<SwimlaneProps> = ({
               />
             );
           })}
-        </div>
+        </LaneBody>
       )}
     </div>
   );

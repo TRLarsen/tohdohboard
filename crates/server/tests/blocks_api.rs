@@ -283,6 +283,11 @@ async fn blocks_can_focus_swimlanes() {
     let changed = send(&t, "PATCH", &url, json!({ "contextIds": ["school"] })).await.json();
     assert_eq!((&changed["title"], &changed["contextIds"]), (&json!("Study"), &json!(["school"])));
     assert_eq!(send(&t, "PATCH", &url, json!({ "contextIds": ["gone"] })).await.status, StatusCode::UNPROCESSABLE_ENTITY);
+    // A client that doesn't know yet that a swimlane was deleted can still save the block.
+    send(&t, "PUT", "/api/data", json!({ "tasks": [{ "id": "a", "title": "Essay", "contextId": "school" }], "contexts": [{ "id": "work" }] })).await;
+    let changed = send(&t, "PATCH", &url, json!({ "contextIds": ["school", "work"] })).await.json();
+    assert_eq!(changed["contextIds"], json!(["work"]));
+    send(&t, "PUT", "/api/data", json!({ "tasks": [{ "id": "a", "title": "Essay", "contextId": "school" }], "contexts": [{ "id": "work" }, { "id": "school" }] })).await;
     assert_eq!(send(&t, "PATCH", &url, json!({ "contextIds": [] })).await.json()["contextIds"], Value::Null);
     assert_eq!(t.get("/api/focus").await.json()["contextIds"], json!([]));
 

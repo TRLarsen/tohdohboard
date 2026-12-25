@@ -84,7 +84,7 @@ export const Board: React.FC = () => {
     serverChanges
   } = useStore();
   const { planning, sprintOnly, load: loadPlanning, setInSprint } = usePlanning();
-  const { focus, isOn: focusIsOn, toggledLanes, toggleLane, load: loadFocus } = useFocus();
+  const { focus, isOn: focusIsOn, toggledLanes, toggleLane, load: loadFocus, cancelLoads } = useFocus();
 
   const [showsCalendar, setShowsCalendar] = useState(readShowsCalendar);
   const [activeTask, setActiveTask] = useState<Task | null>(null);
@@ -124,7 +124,10 @@ export const Board: React.FC = () => {
   // would end that.
   const isDragging = !!activeTask || !!activeSwimlane;
   useEffect(() => {
-    if (isDragging) return;
+    if (isDragging) {
+      cancelLoads();
+      return;
+    }
     const check = () => {
       if (document.visibilityState === 'visible') loadFocus();
     };
@@ -137,7 +140,7 @@ export const Board: React.FC = () => {
       document.removeEventListener('visibilitychange', check);
       window.removeEventListener('focus', check);
     };
-  }, [loadFocus, isDragging, serverChanges]);
+  }, [loadFocus, cancelLoads, isDragging, serverChanges]);
 
   // Show changes from other devices when the user comes back. Switching tabs changes the
   // visibility, switching windows only the focus.
@@ -281,6 +284,9 @@ export const Board: React.FC = () => {
       updateContext({ ...current, name });
     } else {
       addContext(name);
+      // A new swimlane isn't in focus, but the user wants to see it.
+      const added = useStore.getState().contexts.find(c => !contexts.some(old => old.id === c.id));
+      if (hasFocus && added) toggleLane(added.id);
     }
   };
 
@@ -380,6 +386,7 @@ export const Board: React.FC = () => {
         onDragStart={handleDragStart}
         onDragOver={handleDragOver}
         onDragEnd={handleDragEnd}
+        onDragCancel={() => { setActiveTask(null); setActiveSwimlane(null); }}
       >
         <div className="@container flex-1 overflow-x-auto pb-10">
           <div className="min-w-full inline-block align-middle">

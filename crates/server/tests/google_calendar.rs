@@ -24,6 +24,8 @@ struct Fake {
     public_key: Arc<Mutex<Vec<u8>>>,
     /// If set, every request for events fails with this.
     failure: Arc<Mutex<Option<(u16, &'static str)>>>,
+    /// If set, requests for events take longer than anyone waits.
+    hangs: Arc<Mutex<bool>>,
 }
 
 /// Accepts what Google documents: a statement signed with the account's key.
@@ -60,6 +62,10 @@ async fn events(
     let page = query.get("pageToken").cloned().unwrap_or_default();
     let request = format!("{calendar} {} {} {page}", query["timeMin"], query["timeMax"]);
     fake.requests.lock().unwrap().push(request.trim_end().into());
+    let hangs = *fake.hangs.lock().unwrap();
+    if hangs {
+        tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+    }
     if let Some((status, text)) = *fake.failure.lock().unwrap() {
         return (StatusCode::from_u16(status).unwrap(), text).into_response();
     }
@@ -186,4 +192,20 @@ async fn events_get_their_swimlanes() {
 
     assert_eq!(put(lanes(json!([]))).await, StatusCode::NO_CONTENT);
     assert_eq!(t.get(WEEK).await.json()["events"][0]["contextIds"], Value::Null);
+}
+
+#[tokio::test]
+async fn focus_does_not_wait_for_a_slow_calendar() {
+    let (t, fake) = start(&["me@example.com"]).await;
+    let hour = |hours: i64| (chrono::Utc::now() + chrono::Duration::hours(hours)).to_rfc3339();
+    t.send("PUT", "/api/data", &[], Some(json!({ "tasks": [], "contexts": [{ "id": "home" }] }))).await;
+    let time = json!({ "kind": "fixed", "start": hour(-1), "end": hour(1), "timeZone": "UTC" });
+    t.send("POST", "/api/blocks", &[], Some(json!({ "title": "Chores", "time": time, "contextIds": ["home"] }))).await;
+    let lanes = json!({ "calendarId": "me@example.com", "title": "Work", "contextIds": ["home"] });
+    t.send("PUT", "/api/events/lanes", &[], Some(lanes)).await;
+
+    *fake.hangs.lock().unwrap() = true;
+    let started = std::time::Instant::now();
+    assert_eq!(t.get("/api/focus").await.json()["contextIds"], json!(["home"]));
+    assert!(started.elapsed().as_secs() < 5);
 }

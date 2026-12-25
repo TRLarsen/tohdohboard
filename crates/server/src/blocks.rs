@@ -7,7 +7,7 @@ use chrono::{DateTime, Datelike, Days, Duration, FixedOffset, NaiveDate, Seconds
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use tohdohboard_types::{BlockChanges, BlockTime, EventLanes, NewBlock, Repeat, RepeatScope, TimeBlock, Weekday};
+use tohdohboard_types::{BlockChanges, BlockTime, NewBlock, Repeat, RepeatScope, TimeBlock, Weekday};
 
 use crate::archive::{task_id, timestamp};
 use crate::focus::lane_ids;
@@ -27,7 +27,22 @@ pub struct Blocks {
     pub blocks: Vec<TimeBlock>,
     /// Which swimlanes the events of outside calendars focus.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub event_lanes: Vec<EventLanes>,
+    pub event_lanes: Vec<EventRule>,
+    /// Fields this version does not know about, kept verbatim.
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+/// Which swimlanes the events with a title in one calendar focus.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EventRule {
+    /// The calendar of the events.
+    pub calendar_id: String,
+    /// Their title. Capital letters don't matter.
+    pub title: String,
+    /// Ids of the swimlanes.
+    pub context_ids: Vec<String>,
     /// Fields this version does not know about, kept verbatim.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -272,10 +287,13 @@ pub fn change(blocks: &mut Blocks, id: &str, selection: &Selection, changes: Blo
     if let Some(note) = changes.note {
         block.note = note.trim().to_owned();
     }
-    if let Some(ids) = changes.context_ids {
+    if let Some(mut ids) = changes.context_ids {
         if block.task_id.is_some() {
             return invalid("The swimlane of this block comes from its task.");
         }
+        // The client may not know yet that a swimlane of the block was deleted.
+        let on_board = lane_ids(board);
+        ids.retain(|id| on_board.contains(&id.as_str()) || !block.context_ids.contains(id));
         block.context_ids = check_lanes(ids, board)?;
     }
     if let Some(time) = changes.time {

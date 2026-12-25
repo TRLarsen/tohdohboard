@@ -50,7 +50,9 @@ export const BlockModal: React.FC<BlockModalProps> = ({ block, suggested, taskId
   const [chosenTask, setChosenTask] = useState(taskId);
   const [title, setTitle] = useState(block?.title ?? '');
   const [note, setNote] = useState(block?.note ?? '');
-  const [laneIds, setLaneIds] = useState(block?.contextIds ?? []);
+  // Null until the user changes them, so that only then they are sent.
+  const [chosenLanes, setChosenLanes] = useState<string[] | null>(null);
+  const laneIds = chosenLanes ?? block?.contextIds ?? [];
   const [kind, setKind] = useState(initial.kind);
   const [date, setDate] = useState(initial.date);
   const [start, setStart] = useState(initial.start);
@@ -74,12 +76,11 @@ export const BlockModal: React.FC<BlockModalProps> = ({ block, suggested, taskId
     const repeat = canSetRepeat && (repeats || block?.repeat)
       ? { repeat: { days: repeats ? days : [], ...(until && { until }) } }
       : {};
-    // Swimlanes that were deleted since don't count.
-    const contextIds = laneIds.filter(id => contexts.some(c => c.id === id));
+    const lanes = chosenLanes ? { contextIds: chosenLanes } : {};
     if (block) {
-      change(block, { time, ...repeat, ...(isForTask ? { note } : { title, contextIds }) }, scope);
+      change(block, { time, ...repeat, ...(isForTask ? { note } : { title, ...lanes }) }, scope);
     } else {
-      add({ ...(isForTask ? { taskId: chosenTask, note } : { title, ...(contextIds.length > 0 && { contextIds }) }), time, ...repeat });
+      add({ ...(isForTask ? { taskId: chosenTask, note } : { title, ...lanes }), time, ...repeat });
     }
     onClose();
   };
@@ -142,7 +143,7 @@ export const BlockModal: React.FC<BlockModalProps> = ({ block, suggested, taskId
         {!isForTask && kind === 'fixed' && contexts.length > 0 && (
           <div>
             <p className="mb-1 text-xs font-medium text-neutral-500 uppercase">Swimlanes to focus (optional)</p>
-            <Choices label="Swimlanes to focus" options={contexts} chosen={laneIds} onChange={setLaneIds} />
+            <Choices label="Swimlanes to focus" options={contexts} chosen={laneIds} onChange={setChosenLanes} />
             <p className="mt-1 text-xs text-neutral-500">While this entry runs, the board folds the other swimlanes.</p>
           </div>
         )}

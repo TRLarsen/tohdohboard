@@ -2,11 +2,11 @@
 //! to concentrate on. Like [`blocks`](crate::blocks), without I/O.
 
 use chrono::{DateTime, Duration, NaiveTime, Utc};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use tohdohboard_types::{BlockTime, CalendarEvent, EventLanes, FocusData, FocusReason, TimeBlock};
 
 use crate::archive::task_id;
-use crate::blocks::{Blocks, Span, check_lanes, parse_time, within};
+use crate::blocks::{Blocks, EventRule, Span, check_lanes, parse_time, within};
 use crate::planning::Refusal;
 
 /// The ids of the swimlanes on `board`, in their order.
@@ -30,15 +30,25 @@ pub fn set_event_lanes(blocks: &mut Blocks, new: EventLanes, board: &Value) -> R
         return Err(Refusal::Invalid("An event without a title can't focus swimlanes.".into()));
     }
     let context_ids = check_lanes(new.context_ids, board)?;
-    blocks.event_lanes.retain(|rule| !is_for(rule, &new.calendar_id, &new.title));
-    if !context_ids.is_empty() {
-        blocks.event_lanes.push(EventLanes { context_ids, title: new.title.trim().to_owned(), ..new });
+    let rules = &mut blocks.event_lanes;
+    match rules.iter().position(|rule| is_for(rule, &new.calendar_id, &new.title)) {
+        Some(index) if context_ids.is_empty() => {
+            rules.remove(index);
+        }
+        Some(index) => rules[index].context_ids = context_ids,
+        None if context_ids.is_empty() => {}
+        None => rules.push(EventRule {
+            calendar_id: new.calendar_id,
+            title: new.title.trim().to_owned(),
+            context_ids,
+            extra: Map::new(),
+        }),
     }
     Ok(())
 }
 
 /// Fills in the swimlanes that `events` focus.
-pub fn add_lanes(events: &mut [CalendarEvent], rules: &[EventLanes]) {
+pub fn add_lanes(events: &mut [CalendarEvent], rules: &[EventRule]) {
     for event in events {
         if let Some(rule) = rules.iter().find(|rule| is_for(rule, &event.calendar_id, &event.title)) {
             event.context_ids = rule.context_ids.clone();
@@ -46,7 +56,7 @@ pub fn add_lanes(events: &mut [CalendarEvent], rules: &[EventLanes]) {
     }
 }
 
-fn is_for(rule: &EventLanes, calendar_id: &str, title: &str) -> bool {
+fn is_for(rule: &EventRule, calendar_id: &str, title: &str) -> bool {
     rule.calendar_id == calendar_id && rule.title.trim().to_lowercase() == title.trim().to_lowercase()
 }
 
@@ -174,7 +184,13 @@ mod tests {
         let mut stored = Blocks::default();
         set_event_lanes(&mut stored, rule("work ", &["work"]), &board).unwrap();
         set_event_lanes(&mut stored, rule("Work", &["home"]), &board).unwrap();
-        assert_eq!(stored.event_lanes, [rule("Work", &["home"])]);
+        assert_eq!(json!(stored.event_lanes), json!([{ "calendarId": "me", "title": "work", "contextIds": ["home"] }]));
+        // What a later version stores stays.
+        stored.event_lanes[0].extra.insert("color".into(), json!("red"));
+        let text = serde_json::to_string(&stored).unwrap();
+        stored = serde_json::from_str(&text).unwrap();
+        set_event_lanes(&mut stored, rule("Work", &["home"]), &board).unwrap();
+        assert_eq!(stored.event_lanes[0].extra["color"], "red");
         assert!(set_event_lanes(&mut stored, rule(" ", &["home"]), &board).is_err());
         assert!(set_event_lanes(&mut stored, rule("Work", &["gone"]), &board).is_err());
 
