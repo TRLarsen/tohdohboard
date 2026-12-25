@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import type { BlockTime, DayPart, RepeatScope, Task, TimeBlock, Weekday } from '@/types';
-import { dateText, dayPartNames, dayPartOrder, looseTime, localDate, timeOnDay, timeText, weekdayName, weekdayOf, weekdays } from '@/lib/calendar';
+import { dateText, dayOf, dayPartNames, dayPartOrder, looseTime, localDate, timeOnDay, timeText, weekdayName, weekdayOf, weekdays } from '@/lib/calendar';
 import { useCalendar } from '@/store/useCalendar';
 import { useStore } from '@/store/useStore';
 import { Choices } from './Choices';
@@ -26,6 +26,16 @@ interface BlockModalProps {
 }
 
 const HOUR = 60 * 60 * 1000;
+
+/** How often an entry repeats. A number means every so many weeks. */
+type Rhythm = 'never' | 'month' | number;
+
+const toRhythm = (value: string): Rhythm => (value === 'never' || value === 'month' ? value : Number(value));
+
+function rhythmHint(rhythm: Rhythm, monthDay: number): string | undefined {
+  if (rhythm === 'month') return `On day ${monthDay}${monthDay > 28 ? ', or on the last day of shorter months' : ''}`;
+  if (typeof rhythm === 'number' && rhythm > 1) return 'Counted from the week of the date above';
+}
 
 /** The next full hour, for one hour. */
 function soon(): { start: Date; end: Date } {
@@ -60,13 +70,21 @@ export const BlockModal: React.FC<BlockModalProps> = ({ block, suggested, taskId
   const [end, setEnd] = useState(initial.end);
   const [part, setPart] = useState(initial.part);
 
-  const [repeats, setRepeats] = useState(!!block?.repeat);
-  // Null while it only repeats on the day of the week of `date`.
-  const [chosenDays, setChosenDays] = useState<Weekday[] | null>(block?.repeat?.days ?? null);
+  const stored = block?.repeat;
+  const storedRhythm: Rhythm = stored ? (stored.monthDay ? 'month' : (stored.weeks ?? 1)) : 'never';
+  const [rhythm, setRhythm] = useState(storedRhythm);
+  // Null until the user changes them.
+  const [chosenDays, setChosenDays] = useState<Weekday[] | null>(null);
   const [until, setUntil] = useState(block?.repeat?.until ?? '');
   const [scope, setScope] = useState<RepeatScope>('one');
 
-  const days = chosenDays ?? (date ? [weekdayOf(date)] : []);
+  const dateDays = date ? [weekdayOf(date)] : [];
+  // As on the server, another date moves the entries of that day of the week.
+  const storedDays = stored && stored.days.length < 7 ? stored.days.flatMap(d => (d === weekdayOf(initial.date) ? dateDays : d)) : stored?.days;
+  const days = chosenDays ?? (storedDays?.length ? storedDays : dateDays);
+  const onWeekdays = typeof rhythm === 'number';
+  // An entry on the last day of a short month may be one for the 31st.
+  const monthDay = (block && date === initial.date && date === dayOf(block.time) && stored?.monthDay) || (date ? localDate(date).getDate() : 1);
   const canSetRepeat = !block?.repeat || scope === 'later';
   const taskToOpen = block ? task : tasks.find(t => t.id === chosenTask);
   const isForTask = !!(block ? block.taskId : chosenTask);
@@ -74,8 +92,17 @@ export const BlockModal: React.FC<BlockModalProps> = ({ block, suggested, taskId
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const time = kind === 'fixed' ? timeOnDay(date, start, end) : looseTime(localDate(date), part);
-    const repeat = canSetRepeat && (repeats || block?.repeat)
-      ? { repeat: { days: repeats ? days : [], ...(until && { until }) } }
+    // Left out if it stays the same. The server then adapts it to a new date.
+    const isChanged = rhythm !== storedRhythm || chosenDays !== null || until !== (stored?.until ?? '');
+    const repeat = canSetRepeat && isChanged
+      ? {
+        repeat: {
+          days: onWeekdays ? days : [],
+          ...(onWeekdays && rhythm > 1 && { weeks: rhythm }),
+          ...(rhythm === 'month' && { monthDay }),
+          ...(until && { until }),
+        },
+      }
       : {};
     const lanes = chosenLanes ? { contextIds: chosenLanes } : {};
     if (block) {
@@ -151,18 +178,25 @@ export const BlockModal: React.FC<BlockModalProps> = ({ block, suggested, taskId
 
         {canSetRepeat && (
           <div className="space-y-3">
-            <label className="flex items-center gap-2 text-sm text-neutral-300">
-              <input type="checkbox" checked={repeats} onChange={e => setRepeats(e.target.checked)} className="h-4 w-4 accent-blue-600" />
-              Repeat every week
-            </label>
-            {repeats && (
+            <Field label="Repeat" hint={rhythmHint(rhythm, monthDay)}>
+              <select value={rhythm} onChange={e => setRhythm(toRhythm(e.target.value))} className={inputClass}>
+                <option value="never">Never</option>
+                <option value={1}>Every week</option>
+                {/* Another number can only have been set through the API. */}
+                {[...new Set([2, stored?.weeks ?? 2])].map(weeks => <option key={weeks} value={weeks}>Every {weeks} weeks</option>)}
+                <option value="month">Every month</option>
+              </select>
+            </Field>
+            {rhythm !== 'never' && (
               <>
-                <Choices
-                  label="Days to repeat on"
-                  options={weekdays.map(day => ({ id: day, name: weekdayName(day, 'short'), fullName: weekdayName(day, 'long') }))}
-                  chosen={days}
-                  onChange={setChosenDays}
-                />
+                {onWeekdays && (
+                  <Choices
+                    label="Days to repeat on"
+                    options={weekdays.map(day => ({ id: day, name: weekdayName(day, 'short'), fullName: weekdayName(day, 'long') }))}
+                    chosen={days}
+                    onChange={setChosenDays}
+                  />
+                )}
                 <Field label="Last day (optional)">
                   <input type="date" value={until} min={date} onChange={e => setUntil(e.target.value)} className={inputClass} />
                 </Field>
@@ -187,7 +221,7 @@ export const BlockModal: React.FC<BlockModalProps> = ({ block, suggested, taskId
               Edit task and dates
             </button>
           )}
-          <button type="submit" disabled={(kind === 'fixed' && start === end) || (canSetRepeat && repeats && days.length === 0)} className={`${primaryButtonClass} ml-auto`}>
+          <button type="submit" disabled={(kind === 'fixed' && start === end) || (canSetRepeat && onWeekdays && days.length === 0)} className={`${primaryButtonClass} ml-auto`}>
             {block ? 'Save' : 'Add'}
           </button>
         </div>

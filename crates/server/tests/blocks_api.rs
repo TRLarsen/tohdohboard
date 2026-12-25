@@ -198,6 +198,73 @@ async fn later_entries_change_without_the_earlier_ones() {
 }
 
 #[tokio::test]
+async fn blocks_can_repeat_every_second_week() {
+    let t = TestApp::new("");
+    // From a Wednesday on, so the Monday of that week has passed.
+    let time = fixed("2026-01-07T09:00:00-07:00", "2026-01-07T10:00:00-07:00");
+    let repeat = json!({ "days": ["mon", "wed"], "weeks": 2 });
+    let block = add(&t, json!({ "title": "Class", "time": time, "repeat": repeat })).await;
+    assert_eq!(block["repeat"], repeat);
+    let url = format!("/api/blocks/{}", block["id"].as_str().unwrap());
+    let days = async |title: &str| -> Vec<String> {
+        let all = starts(&t, title, "2026-01-01T00:00:00-07:00", "2026-02-20T00:00:00-07:00").await;
+        all.iter().map(|s| s[5..10].to_owned()).collect()
+    };
+    assert_eq!(days("Class").await, ["01-07", "01-19", "01-21", "02-02", "02-04", "02-16", "02-18"]);
+
+    // The weeks stay the same if later ones change, or the first is deleted.
+    let changed = send(&t, "PATCH", &format!("{url}?date=2026-02-04&scope=later"), json!({ "title": "Lab" })).await.json();
+    let lab = format!("/api/blocks/{}", changed["id"].as_str().unwrap());
+    t.send("DELETE", &format!("{url}?date=2026-01-07&scope=one"), &[], None).await;
+    assert_eq!(days("Class").await, ["01-19", "01-21", "02-02"]);
+    assert_eq!(days("Lab").await, ["02-04", "02-16", "02-18"]);
+
+    // Moved by a week, it is in the other weeks.
+    let time = fixed("2026-01-26T09:00:00-07:00", "2026-01-26T10:00:00-07:00");
+    send(&t, "PATCH", &format!("{url}?date=2026-01-19&scope=later"), json!({ "time": time, "title": "Moved" })).await;
+    assert_eq!(days("Moved").await, ["01-26", "01-28"]);
+
+    // Other days don't change which weeks it is in.
+    let repeat = json!({ "days": ["mon"], "weeks": 2 });
+    let changed = send(&t, "PATCH", &format!("{lab}?date=2026-02-04&scope=later"), json!({ "repeat": repeat })).await.json();
+    assert_eq!(changed["time"]["start"], "2026-02-16T09:00:00-07:00");
+    assert_eq!(days("Class").await, Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn blocks_can_repeat_every_month() {
+    let t = TestApp::new("");
+    let time = fixed("2026-01-31T09:00:00-07:00", "2026-01-31T10:00:00-07:00");
+    let block = add(&t, json!({ "title": "Budget", "time": time, "repeat": { "days": [], "monthDay": 31 } })).await;
+    let url = format!("/api/blocks/{}", block["id"].as_str().unwrap());
+    let days = async |title: &str| -> Vec<String> {
+        let all = starts(&t, title, "2026-01-20T00:00:00-07:00", "2026-04-29T00:00:00-06:00").await;
+        let rest = starts(&t, title, "2026-04-29T00:00:00-06:00", "2026-07-01T00:00:00-06:00").await;
+        all.iter().chain(&rest).map(|s| s[5..16].to_owned()).collect()
+    };
+    let all = ["01-31T09:00", "02-28T09:00", "03-31T09:00", "04-30T09:00", "05-31T09:00", "06-30T09:00"];
+    assert_eq!(days("Budget").await, all);
+
+    // Later ones that begin in a short month still are on the 31st.
+    send(&t, "PATCH", &format!("{url}?date=2026-02-28&scope=later"), json!({ "title": "Bills" })).await;
+    assert_eq!((days("Budget").await, days("Bills").await), (vec!["01-31T09:00".to_owned()], all[1..].iter().map(|s| (*s).to_owned()).collect()));
+
+    // Moving an entry moves the later ones to that day of the month.
+    let time = fixed("2026-01-30T09:00:00-07:00", "2026-01-30T10:00:00-07:00");
+    let moved = send(&t, "PATCH", &format!("{url}?date=2026-01-31&scope=later"), json!({ "time": time })).await.json();
+    assert_eq!(moved["repeat"], json!({ "days": [], "monthDay": 30, "until": "2026-02-27" }));
+
+    let monthly = json!({ "repeat": { "days": [], "monthDay": 1 } });
+    let begun = send(&t, "PATCH", &format!("{url}?date=2026-01-30&scope=later"), monthly).await.json();
+    assert_eq!(begun["time"]["start"], "2026-02-01T09:00:00-07:00");
+
+    for repeat in [json!({ "days": [], "monthDay": 32 }), json!({ "days": [], "monthDay": 0 }), json!({ "weeks": 2 }), json!({ "monthDay": 1, "days": ["mon"] }), json!({ "days": ["mon"], "weeks": 0 })] {
+        let body = json!({ "title": "x", "time": nine_to_ten(), "repeat": repeat });
+        assert_eq!(send(&t, "POST", "/api/blocks", body).await.status, StatusCode::UNPROCESSABLE_ENTITY, "{repeat}");
+    }
+}
+
+#[tokio::test]
 async fn worked_time_follows_the_chosen_column() {
     let t = TestApp::new("");
     let line = |at: &str, from: &str, to: &str| {
