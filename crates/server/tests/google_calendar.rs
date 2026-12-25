@@ -24,11 +24,19 @@ struct Fake {
     public_key: Arc<Mutex<Vec<u8>>>,
     /// If set, every request for events fails with this.
     failure: Arc<Mutex<Option<(u16, &'static str)>>>,
+    /// Whether the first token has ended early.
+    first_token_ended: Arc<Mutex<bool>>,
+    /// Whether requests for a token are never answered.
+    hangs: Arc<Mutex<bool>>,
 }
 
 /// Accepts what Google documents: a statement signed with the account's key.
 async fn token(State(fake): State<Fake>, body: String) -> Response {
     fake.requests.lock().unwrap().push("token".into());
+    let hangs = *fake.hangs.lock().unwrap();
+    if hangs {
+        std::future::pending::<()>().await;
+    }
     let assertion = body
         .strip_prefix("grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=")
         .unwrap();
@@ -46,7 +54,8 @@ async fn token(State(fake): State<Fake>, body: String) -> Response {
     assert_eq!(parts[1]["scope"], "https://www.googleapis.com/auth/calendar.events.readonly");
     assert!(parts[1]["aud"].as_str().unwrap().ends_with("/token"));
     assert_eq!(parts[1]["exp"].as_i64().unwrap() - parts[1]["iat"].as_i64().unwrap(), 3600);
-    Json(json!({ "access_token": "secret", "expires_in": 3600, "token_type": "Bearer" })).into_response()
+    let count = fake.requests.lock().unwrap().iter().filter(|r| *r == "token").count();
+    Json(json!({ "access_token": format!("secret{count}"), "expires_in": 3600, "token_type": "Bearer" })).into_response()
 }
 
 async fn events(
@@ -55,7 +64,10 @@ async fn events(
     Query(query): Query<HashMap<String, String>>,
     headers: HeaderMap,
 ) -> Response {
-    assert_eq!(headers["authorization"], "Bearer secret");
+    if *fake.first_token_ended.lock().unwrap() && headers["authorization"] == "Bearer secret1" {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    assert!(headers["authorization"].to_str().unwrap().starts_with("Bearer secret"));
     assert_eq!((query["singleEvents"].as_str(), query["orderBy"].as_str()), ("true", "startTime"));
     let page = query.get("pageToken").cloned().unwrap_or_default();
     let request = format!("{calendar} {} {} {page}", query["timeMin"], query["timeMax"]);
@@ -72,12 +84,13 @@ async fn events(
             { "id": "w1", "recurringEventId": "w", "status": "confirmed", "eventType": "default", "summary": "Work",
               "start": time("2026-01-05T09:00:00-07:00"), "end": time("2026-01-05T17:00:00-07:00") },
             { "id": "x", "status": "cancelled" },
+            { "summary": "No id" },
             { "id": "declined", "summary": "Party", "start": time("2026-01-05T19:00:00-07:00"), "end": time("2026-01-05T20:00:00-07:00"),
               "attendees": [{ "responseStatus": "accepted" }, { "self": true, "responseStatus": "declined" }] },
             { "id": "home", "eventType": "workingLocation", "start": { "date": "2026-01-05" }, "end": { "date": "2026-01-06" } },
         ] }),
         "2 &" => json!({ "items": [
-            { "id": "trip", "attendees": [{ "responseStatus": "declined" }, { "self": true, "responseStatus": "accepted" }], "start": { "date": "2026-01-05" }, "end": { "date": "2026-01-08" } },
+            { "id": "trip", "summary": null, "attendees": [{ "responseStatus": "declined" }, { "self": true, "responseStatus": "accepted" }], "start": { "date": "2026-01-05" }, "end": { "date": "2026-01-08" } },
         ] }),
         other => panic!("page {other}"),
     })
@@ -161,4 +174,34 @@ async fn problems_are_explained_without_secrets() {
 async fn without_configuration_nothing_is_connected() {
     let data = TestApp::new("").get(WEEK).await.json();
     assert_eq!(data, json!({ "connected": false, "events": [], "problems": [] }));
+}
+
+#[tokio::test]
+async fn a_token_that_ended_early_is_replaced() {
+    let (t, fake) = start(&["me@example.com"]).await;
+    *fake.first_token_ended.lock().unwrap() = true;
+    let data = t.get(WEEK).await.json();
+    assert_eq!((data["events"].as_array().unwrap().len(), &data["problems"]), (2, &json!([])));
+}
+
+#[tokio::test]
+async fn several_calendars_wait_for_google_only_once() {
+    let (t, fake) = start(&["a", "b", "c"]).await;
+    *fake.hangs.lock().unwrap() = true;
+    let start = std::time::Instant::now();
+    for _ in 0..2 {
+        let data = t.get(WEEK).await.json();
+        assert_eq!(data["problems"].as_array().unwrap().len(), 3);
+        assert!(data["problems"][2].as_str().unwrap().contains("can't be reached"), "{data}");
+    }
+    assert!(start.elapsed().as_secs() < 14);
+}
+
+#[tokio::test]
+async fn other_websites_cannot_read_events() {
+    let (t, _) = start(&["me@example.com"]).await;
+    for (origin, allowed) in [("https://example.com", false), ("http://localhost:3000", true)] {
+        let r = t.send("GET", WEEK, &[("origin", origin)], None).await;
+        assert_eq!(r.headers.contains_key("access-control-allow-origin"), allowed, "{origin}");
+    }
 }

@@ -176,8 +176,8 @@ calendars with its address, so there is no sign-in that can expire.
    `~/.config/tohdohboard/google-key.json`, and run `chmod 600` on it. Anyone who
    has the file can read the calendars, so keep it out of the repository.
 4. In the settings of each calendar in Google Calendar, share it with the
-   account's address (`...iam.gserviceaccount.com`) as **See all event details**.
-   Copy the **Calendar ID** from the same page.
+   account's address (`...iam.gserviceaccount.com`) as **See event details**.
+   A work or school administrator can prevent this. Copy the **Calendar ID** from the same page.
 5. Add the key file and the ids to `config.toml`, and restart the server:
 
    ```toml
@@ -190,11 +190,13 @@ calendars with its address, so there is no sign-in that can expire.
 a period of at most 100 days. `problems` has messages for the user about calendars
 that couldn't be read. Events are read again after a minute, so a change in Google
 takes about that long to show. Cancelled events, declined invitations and working
-locations are left out. An event marked as private has no title unless the account
-may change events.
+locations are left out. An event marked as private has no title unless you share
+the calendar as **Make changes and see event details** or higher.
 
 There is no authentication, so everyone who can reach the server can read these
-events.
+events. Unlike the rest of the API, browsers don't give them to other websites,
+only to the web app that this server delivers and to `npm run dev` on the same
+computer.
 
 ## Documentation
 
