@@ -5,8 +5,10 @@ import { ChevronLeft, ChevronRight, Plus, SlidersHorizontal } from 'lucide-react
 import type { BlockTime, Task, TimeBlock, WorkSession } from '@/types';
 import { doneColumnId, withFields } from '@/lib/board';
 import { dayOf, entryKey, plannedHours, timeText } from '@/lib/calendar';
-import { currentTask, daysOf, deadlineOf, draggedTime, drawnSpan, isDetailed, rowsFor, scaleFor, snapFor, startOf, step, viewNames, type View } from '@/lib/timeline';
+import { currentTask, daysOf, deadlineOf, defaultLanes, draggedTime, drawnSpan, isDetailed, rowsFor, scaleFor, snapFor, startOf, step, viewNames, type View } from '@/lib/timeline';
+import { listOf } from '@/lib/focus';
 import { useCalendar } from '@/store/useCalendar';
+import { useFocus } from '@/store/useFocus';
 import { usePlanning } from '@/store/usePlanning';
 import { useStore } from '@/store/useStore';
 import { BlockModal } from './BlockModal';
@@ -69,12 +71,13 @@ function suggestedWork(time: BlockTime) {
 export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask }) => {
   const { tasks: allTasks, contexts, columns, serverChanges, updateTask } = useStore();
   const { planning } = usePlanning();
+  const { focus, isOn: focusIsOn } = useFocus();
   const { blocks, sessions, loadFailed, show, load, add, change } = useCalendar();
   const [view, setView] = useState(readView);
   const [now, setNow] = useState(() => new Date());
   const [anchor, setAnchor] = useState(now);
   const [allHours, setAllHours] = useState(false);
-  // Null until the user chooses. Then only the swimlane being worked on is unfolded.
+  // Null until the user chooses. See `defaultLanes`.
   const [chosenLanes, setChosenLanes] = useState<Set<string> | null>(null);
   const [dialog, setDialog] = useState<OpenDialog | null>(null);
   const axisRef = useRef<HTMLDivElement>(null);
@@ -151,10 +154,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask })
   const current = currentTask(allTasks, sessions, planning?.settings.workColumn);
   const count = (id: string) => rows.filter(r => r.task?.contextId === id).length;
   const shownLanes = contexts.map(c => c.id).filter(id => count(id) > 0);
-  // Without a task that is being worked on, the lane with the most tasks.
-  const defaultLane = shownLanes.find(id => id === current?.contextId)
-    ?? shownLanes.reduce<string | undefined>((best, id) => (best && count(best) >= count(id) ? best : id), undefined);
-  const openLanes = chosenLanes ?? new Set(defaultLane ? [defaultLane] : []);
+  const defaults = defaultLanes(contexts.map(c => ({ id: c.id, count: count(c.id) })), current?.contextId, focusIsOn ? focus.contextIds : []);
+  const openLanes = chosenLanes ?? new Set(defaults);
   const toggleLane = (id: string) => {
     const lanes = new Set(openLanes);
     if (!lanes.delete(id)) lanes.add(id);
@@ -251,7 +252,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask })
             <div className="flex gap-4 mb-3 text-sm">
               <button onClick={() => setChosenLanes(new Set(contexts.map(c => c.id)))} disabled={shownLanes.every(id => openLanes.has(id))} className={foldClass}>Expand all</button>
               <button onClick={() => setChosenLanes(null)} disabled={chosenLanes === null} className={foldClass}>
-                Only {contexts.find(c => c.id === defaultLane)?.name}{defaultLane === current?.contextId && ' (current task)'}
+                Only {listOf(contexts.filter(c => defaults.includes(c.id)).map(c => c.name))}{defaults.length === 1 && defaults[0] === current?.contextId && ' (current task)'}
               </button>
             </div>
           )}
