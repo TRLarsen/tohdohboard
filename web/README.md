@@ -14,7 +14,7 @@ Click the arrow next to a swimlane's name to collapse it. Collapsed swimlanes ar
 While something in the calendar runs, the board shows what it is about: its swimlanes are unfolded and the others folded, and goals without unfinished tasks in them are faded.
 
 - An entry for a task focuses the swimlane of the task. For another entry, such as "Work", choose the swimlanes in its dialog. Without any, it focuses nothing.
-- If several entries run at once, the swimlanes of all of them are in focus. Entries without a set time don't count.
+- If several entries run at once, the swimlanes of all of them are in focus. Entries without a set time and events that take whole days don't count.
 - A line above the board says what runs and until when. Clear **Focus on …** there to see everything as usual; this device remembers that until you turn it on again.
 - You can still fold and unfold swimlanes meanwhile. When the focus changes or ends, they go back to how they were.
 
@@ -87,6 +87,8 @@ To plan time:
 - Drag an entry to move it, drag its right edge to change its length, and click it for the rest, such as exact times.
 - An entry can repeat every week on the days you choose, until a last day if you set one. When you change or remove a repeating entry, choose whether that is for this one only or also for the later ones.
 - Views of up to a week show the hours planned for tasks each day. Above six hours the app suggests leaving some room.
+
+Events from Google Calendar can be shown too, once the server is [set up for it](../crates/server/README.md#google-calendar). They have their own row, **Google Calendar**, and with up to three days, events with a time are also shaded behind the tasks. Click one to see when it is. They can only be changed in Google Calendar, and a change there shows here after a minute or two. They don't count towards the planned hours. Long events such as a night's sleep don't stretch the hours shown; if one can't be seen, a line above the diagram names it.
 
 To correct worked time, use a view of up to three days:
 

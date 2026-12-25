@@ -710,7 +710,7 @@ export type EventsData = {
  */
 connected: boolean, 
 /**
- * The events in the period, earliest first.
+ * The events in the period, one calendar after the other, each earliest first.
  */
 events: Array<CalendarEvent>, 
 /**

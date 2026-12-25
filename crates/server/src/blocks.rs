@@ -233,7 +233,7 @@ pub fn add(blocks: &mut Blocks, new: NewBlock, board: &Value, now: DateTime<Utc>
     };
     let (time, repeat) = first_time(new.time, new.repeat)?;
     let context_ids = match new.context_ids {
-        Some(ids) if new.task_id.is_none() => check_lanes(ids, board)?,
+        Some(ids) if new.task_id.is_none() => check_lanes(ids, &[], board)?,
         _ => Vec::new(),
     };
     let block = TimeBlock {
@@ -287,14 +287,11 @@ pub fn change(blocks: &mut Blocks, id: &str, selection: &Selection, changes: Blo
     if let Some(note) = changes.note {
         block.note = note.trim().to_owned();
     }
-    if let Some(mut ids) = changes.context_ids {
+    if let Some(ids) = changes.context_ids {
         if block.task_id.is_some() {
             return invalid("The swimlane of this block comes from its task.");
         }
-        // The client may not know yet that a swimlane of the block was deleted.
-        let on_board = lane_ids(board);
-        ids.retain(|id| on_board.contains(&id.as_str()) || !block.context_ids.contains(id));
-        block.context_ids = check_lanes(ids, board)?;
+        block.context_ids = check_lanes(ids, &block.context_ids, board)?;
     }
     if let Some(time) = changes.time {
         check_time(&time)?;
@@ -400,11 +397,12 @@ fn check_title(title: &str) -> Result<String> {
     }
 }
 
-/// Checks that these swimlanes are on the board, and removes repeated ones.
-pub(crate) fn check_lanes(mut ids: Vec<String>, board: &Value) -> Result<Vec<String>> {
+/// Checks that these swimlanes are on the board, and removes repeated ones. Those
+/// in `old` that were deleted since are left out: the client may not know yet.
+pub(crate) fn check_lanes(mut ids: Vec<String>, old: &[String], board: &Value) -> Result<Vec<String>> {
     let mut seen = HashSet::new();
-    ids.retain(|id| seen.insert(id.clone()));
     let on_board = lane_ids(board);
+    ids.retain(|id| seen.insert(id.clone()) && (on_board.contains(&id.as_str()) || !old.contains(id)));
     if ids.iter().any(|id| !on_board.contains(&id.as_str())) {
         return invalid("This swimlane is no longer on the board.");
     }

@@ -5,19 +5,18 @@
 //! <https://developers.google.com/identity/protocols/oauth2/service-account>.
 
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
 use aws_lc_rs::rand::SystemRandom;
 use aws_lc_rs::signature::{RSA_PKCS1_SHA256, RsaKeyPair};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use chrono::{DateTime, SecondsFormat, Utc};
+use chrono::{DateTime, SecondsFormat, TimeDelta, Utc};
 use reqwest::{Client, StatusCode, Url};
 use rustls_pki_types::PrivatePkcs8KeyDer;
 use rustls_pki_types::pem::PemObject;
-use serde::Deserialize;
-use serde_json::json;
+use serde::{Deserialize, Deserializer};
+use serde_json::{Value, json};
 use tohdohboard_types::CalendarEvent;
 use tokio::sync::Mutex;
 
@@ -31,21 +30,22 @@ const SCOPE: &str = "https://www.googleapis.com/auth/calendar.events.readonly";
 /// descriptions and the addresses of other guests.
 const FIELDS: &str = "nextPageToken,items(id,status,eventType,summary,recurringEventId,start,end,attendees(self,responseStatus))";
 
-/// How long Google may take to answer one request.
-const TIMEOUT: Duration = Duration::from_secs(10);
+/// More pages than any real period has. Keeps a wrong answer from going on forever.
+const MAX_PAGES: usize = 40;
 
 /// A connection to Google Calendar.
 #[derive(Debug)]
 pub struct Google {
     key_file: PathBuf,
     api_url: String,
-    client: Client,
+    /// Or why there is none, such as missing CA certificates.
+    client: Result<Client, String>,
     token: Mutex<Option<Token>>,
 }
 
 struct Token {
     text: String,
-    use_until: Instant,
+    use_until: DateTime<Utc>,
 }
 
 /// Keeps the token out of logs.
@@ -66,14 +66,14 @@ struct Key {
 #[derive(Deserialize)]
 struct TokenReply {
     access_token: String,
-    expires_in: u64,
+    expires_in: u32,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Page {
     #[serde(default)]
-    items: Vec<Item>,
+    items: Vec<Value>,
     next_page_token: Option<String>,
 }
 
@@ -81,16 +81,16 @@ struct Page {
 #[serde(rename_all = "camelCase")]
 struct Item {
     id: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     status: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     event_type: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     summary: String,
     recurring_event_id: Option<String>,
     start: Option<When>,
     end: Option<When>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     attendees: Vec<Attendee>,
 }
 
@@ -98,9 +98,9 @@ struct Item {
 #[serde(rename_all = "camelCase")]
 struct Attendee {
     /// Whether this is the calendar that was read.
-    #[serde(default, rename = "self")]
+    #[serde(default, rename = "self", deserialize_with = "or_default")]
     is_self: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     response_status: String,
 }
 
@@ -111,17 +111,20 @@ struct When {
     date_time: Option<String>,
 }
 
+/// Reads `null` like a value that was left out.
+fn or_default<'de, D: Deserializer<'de>, T: Deserialize<'de> + Default>(value: D) -> Result<T, D::Error> {
+    Ok(Option::deserialize(value)?.unwrap_or_default())
+}
+
 impl Google {
-    /// Prepares the connection. The key is read when it is first needed, so a
-    /// problem with it doesn't keep the board from starting.
+    /// Prepares the connection. A problem with the key or the connection
+    /// is reported when events are read, so it doesn't keep the board from
+    /// starting.
     pub fn new(config: &GoogleConfig) -> Self {
         Self {
             key_file: config.key_file.clone(),
             api_url: config.api_url.clone(),
-            client: Client::builder()
-                .timeout(TIMEOUT)
-                .build()
-                .expect("the HTTP client has no unusual settings"),
+            client: Client::builder().build().map_err(|e| format!("{:#}", anyhow!(e))),
             token: Mutex::default(),
         }
     }
@@ -149,23 +152,41 @@ impl Google {
 
         let mut events = Vec::new();
         let mut next: Option<String> = None;
-        loop {
+        for _ in 0..MAX_PAGES {
             let mut url = url.clone();
             if let Some(token) = &next {
                 url.query_pairs_mut().append_pair("pageToken", token);
             }
             let page = self.page(url).await?;
-            events.extend(page.items.into_iter().filter_map(|item| to_event(item, calendar_id)));
+            events.extend(page.items.into_iter().filter_map(|item| {
+                // One odd entry shouldn't hide the others.
+                let item = serde_json::from_value(item)
+                    .inspect_err(|e| eprintln!("error: skipped an event in {calendar_id}: {e}"));
+                to_event(item.ok()?, calendar_id)
+            }));
             next = page.next_page_token;
             if next.is_none() {
                 return Ok(events);
             }
         }
+        bail!("Google's answer has too many pages.")
+    }
+
+    fn client(&self) -> Result<&Client> {
+        self.client.as_ref().map_err(|e| {
+            anyhow!(e.clone()).context("The server can't make secure connections. Check that its CA certificates are installed.")
+        })
     }
 
     async fn page(&self, url: Url) -> Result<Page> {
         let token = self.token().await?;
-        let reply = self.client.get(url).bearer_auth(token).send().await.context(UNREACHABLE)?;
+        let mut reply = self.client()?.get(url.clone()).bearer_auth(&token).send().await.context(UNREACHABLE)?;
+        if reply.status() == StatusCode::UNAUTHORIZED {
+            // The token can end early, so try once more with a new one.
+            self.token.lock().await.take_if(|kept| kept.text == token);
+            let token = self.token().await?;
+            reply = self.client()?.get(url).bearer_auth(token).send().await.context(UNREACHABLE)?;
+        }
         let status = reply.status();
         if status.is_success() {
             return reply.json().await.context("Google sent an answer that TohdohBoard doesn't understand.");
@@ -178,11 +199,6 @@ impl Google {
                 let email = self.read_key().await?.client_email;
                 error.context(format!("Check its ID, and that it is shared with {email}."))
             }
-            StatusCode::UNAUTHORIZED => {
-                // Get a new token next time.
-                *self.token.lock().await = None;
-                error.context("Google no longer accepts the access it gave. Try again.")
-            }
             StatusCode::FORBIDDEN if text.contains("accessNotConfigured") => {
                 error.context("Turn on the Google Calendar API in the service account's Google Cloud project.")
             }
@@ -193,7 +209,7 @@ impl Google {
     /// A token for the API: the last one while it is valid, else a new one.
     async fn token(&self) -> Result<String> {
         let mut kept = self.token.lock().await;
-        if let Some(token) = kept.as_ref().filter(|t| t.use_until > Instant::now()) {
+        if let Some(token) = kept.as_ref().filter(|t| t.use_until > Utc::now()) {
             return Ok(token.text.clone());
         }
         let key = self.read_key().await?;
@@ -203,7 +219,7 @@ impl Google {
             "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion={assertion}"
         );
         let reply = self
-            .client
+            .client()?
             .post(&key.token_uri)
             .header("content-type", "application/x-www-form-urlencoded")
             .body(body)
@@ -218,10 +234,10 @@ impl Google {
             ));
         }
         let reply: TokenReply = reply.json().await.context("Google sent no access token.")?;
-        let valid = Duration::from_secs(reply.expires_in.saturating_sub(60));
+        let valid = TimeDelta::seconds(reply.expires_in.saturating_sub(60).into());
         *kept = Some(Token {
             text: reply.access_token.clone(),
-            use_until: Instant::now() + valid,
+            use_until: Utc::now() + valid,
         });
         Ok(reply.access_token)
     }
@@ -236,7 +252,8 @@ impl Google {
     }
 }
 
-const UNREACHABLE: &str = "Google can't be reached.";
+/// The message for when there is no answer.
+pub const UNREACHABLE: &str = "Google can't be reached.";
 const BAD_KEY: &str = "The service account's key file isn't a valid JSON key.";
 
 /// The signed statement that is exchanged for a token.
@@ -244,7 +261,7 @@ fn sign(key: &Key, now: DateTime<Utc>) -> Result<String> {
     let der = PrivatePkcs8KeyDer::from_pem_slice(key.private_key.as_bytes())
         .map_err(|e| anyhow!("private_key: {e}"))?;
     let pair = RsaKeyPair::from_pkcs8(der.secret_pkcs8_der()).map_err(|e| anyhow!("private_key: {e}"))?;
-    let encode = |value: serde_json::Value| URL_SAFE_NO_PAD.encode(value.to_string());
+    let encode = |value: Value| URL_SAFE_NO_PAD.encode(value.to_string());
     let claims = json!({
         "iss": key.client_email,
         "scope": SCOPE,

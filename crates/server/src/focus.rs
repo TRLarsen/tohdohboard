@@ -29,9 +29,11 @@ pub fn set_event_lanes(blocks: &mut Blocks, new: EventLanes, board: &Value) -> R
     if new.title.trim().is_empty() {
         return Err(Refusal::Invalid("An event without a title can't focus swimlanes.".into()));
     }
-    let context_ids = check_lanes(new.context_ids, board)?;
     let rules = &mut blocks.event_lanes;
-    match rules.iter().position(|rule| is_for(rule, &new.calendar_id, &new.title)) {
+    let index = rules.iter().position(|rule| is_for(rule, &new.calendar_id, &new.title));
+    let old = index.map(|i| rules[i].context_ids.as_slice()).unwrap_or_default();
+    let context_ids = check_lanes(new.context_ids, old, board)?;
+    match index {
         Some(index) if context_ids.is_empty() => {
             rules.remove(index);
         }

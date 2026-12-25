@@ -54,7 +54,7 @@ pub struct EventLanes {
 pub struct EventsData {
     /// Whether a calendar is set up in the server's configuration.
     pub connected: bool,
-    /// The events in the period, earliest first.
+    /// The events in the period, one calendar after the other, each earliest first.
     pub events: Vec<CalendarEvent>,
     /// Messages for the user about calendars that couldn't be read. Their
     /// events are missing or out of date.

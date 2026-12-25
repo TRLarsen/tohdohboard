@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { BlockTime, TimeBlock } from '@/types';
-import { dayOf, hoursText, isBackdrop, localDate, looseTime, plannedHours, timeOnDay, toRfc3339, weekdayOf } from './calendar.ts';
+import type { BlockTime, CalendarEvent, TimeBlock } from '@/types';
+import { dayOf, eventSpan, eventTitle, eventWords, hoursText, isBackdrop, localDate, looseTime, plannedHours, stretchesHours, timeOnDay, toRfc3339, weekdayOf } from './calendar.ts';
 
 process.env.TZ = 'America/Denver';
 
@@ -61,4 +61,19 @@ test('only long entries without a task are a backdrop', () => {
   assert(!isBackdrop(block(timeOnDay('2026-01-05', '09:00', '12:59'))));
   assert(!isBackdrop(block(timeOnDay('2026-01-05', '09:00', '17:00'), 'a')));
   assert(!isBackdrop(block(looseTime(localDate('2026-01-05')))));
+});
+
+test('events from Google cover whole days or a time', () => {
+  const event = (allDay: boolean, start: string, end: string): CalendarEvent => ({ id: 'e', calendarId: 'c', title: '', allDay, start, end });
+  const trip = event(true, '2026-03-07', '2026-03-10');
+  // Days are local, also over the start of daylight saving time.
+  assert.deepEqual(eventSpan(trip).map(toRfc3339), ['2026-03-07T00:00:00-07:00', '2026-03-10T00:00:00-06:00']);
+  assert.match(eventWords(trip), /Sat, Mar 7.*Mon, Mar 9, all day$/);
+  assert.match(eventWords(event(true, '2026-03-07', '2026-03-08')), /^Sat, Mar 7, all day$/);
+  // Without a length, which Google shouldn't send.
+  assert.match(eventWords(event(true, '2026-03-07', '2026-03-07')), /^Sat, Mar 7, all day$/);
+  const call = event(false, '2026-01-05T17:00:00+01:00', '2026-01-05T17:30:00+01:00');
+  assert.deepEqual(eventSpan(call).map(toRfc3339), ['2026-01-05T09:00:00-07:00', '2026-01-05T09:30:00-07:00']);
+  assert.equal(eventTitle(call), 'Busy');
+  assert.deepEqual([call, trip, event(false, '2026-01-05T22:00:00-07:00', '2026-01-06T06:00:00-07:00')].map(stretchesHours), [true, false, false]);
 });

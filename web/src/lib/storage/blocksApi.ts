@@ -1,4 +1,4 @@
-import type { BlockChanges, BlocksData, FocusData, NewBlock, NewWork, RepeatScope, TimeBlock, WorkChanges, WorkedData } from '@/types';
+import type { BlockChanges, BlocksData, EventsData, FocusData, NewBlock, NewWork, RepeatScope, TimeBlock, WorkChanges, WorkedData } from '@/types';
 import { request } from './request';
 
 /** Which entries of a repeating block a request is about: the one on `date`, or also the later ones. */
@@ -22,6 +22,9 @@ export const blocksApi = {
   /** When tasks were being worked on between two RFC 3339 times. */
   worked: async (start: string, end: string) =>
     (await request<WorkedData>('GET', `/worked?${new URLSearchParams({ start, end })}`)).sessions,
+  /** Events from Google Calendar between two RFC 3339 times. */
+  events: (start: string, end: string, signal: AbortSignal) =>
+    request<EventsData>('GET', `/events?${new URLSearchParams({ start, end })}`, undefined, signal),
   addWork: (work: NewWork) => request<void>('POST', '/worked', work),
   changeWork: (id: string, changes: WorkChanges) => request<void>('PATCH', workPath(id), changes),
   deleteWork: (id: string) => request<void>('DELETE', workPath(id)),

@@ -41,6 +41,19 @@ pub fn router(state: AppState) -> Router {
         ])
         .allow_headers(Any)
         .expose_headers([header::ETAG]);
+    // Other websites that are open in a browser on this network shouldn't be
+    // able to read someone's calendar. The web app comes from this server, except
+    // with `npm run dev`.
+    let events_cors = CorsLayer::new()
+        .allow_origin(["http://localhost:3000", "http://127.0.0.1:3000"].map(HeaderValue::from_static))
+        .allow_methods([Method::GET, Method::PUT])
+        .allow_headers([header::CONTENT_TYPE]);
+    let events = Router::new()
+        .route("/api/events", get(get_events))
+        .route("/api/events/lanes", put(put_event_lanes))
+        // Has the titles of events.
+        .route("/api/focus", get(get_focus))
+        .layer(events_cors);
     let web_dir = state.config.web_dir.clone();
     let api = Router::new()
         .route("/api/data", get(get_data).put(put_data))
@@ -59,14 +72,12 @@ pub fn router(state: AppState) -> Router {
         .route("/api/sprints/:id/end", post(post_sprint_end))
         .route("/api/blocks", get(get_blocks).post(post_block))
         .route("/api/blocks/:id", patch(patch_block).delete(delete_block))
-        .route("/api/focus", get(get_focus))
         .route("/api/worked", get(get_worked).post(post_worked))
         .route("/api/worked/:id", patch(patch_worked).delete(delete_worked))
-        .route("/api/events", get(get_events))
-        .route("/api/events/lanes", put(put_event_lanes))
         // Keeps mistyped API paths from being answered by the web app.
         .route("/api/*path", any(|| async { StatusCode::NOT_FOUND }))
         .layer(cors)
+        .merge(events)
         .layer(middleware::from_fn(log_request))
         .with_state(state);
     match web_dir {
