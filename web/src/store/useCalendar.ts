@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { BlockChanges, NewBlock, NewWork, RepeatScope, TimeBlock, WorkChanges, WorkSession } from '@/types';
+import type { BlockChanges, EventsData, NewBlock, NewWork, RepeatScope, TimeBlock, WorkChanges, WorkSession } from '@/types';
 import { dayOf, entryKey, toRfc3339 } from '@/lib/calendar';
 import { blocksApi } from '@/lib/storage/blocksApi';
 import { RefusedError } from '@/lib/storage/request';
@@ -21,12 +21,16 @@ interface CalendarState {
   blocks: TimeBlock[];
   /** When tasks were being worked on in that period. */
   sessions: WorkSession[];
+  /** What is known about that period from Google Calendar. */
+  google: EventsData;
   period: { start: Date; end: Date } | null;
   loadFailed: boolean;
 
   /** Shows another period. */
   show: (start: Date, end: Date) => Promise<void>;
   load: () => Promise<void>;
+  /** Reads the events apart from the rest, because Google can take long to answer. */
+  loadEvents: () => Promise<void>;
   /** Each of these shows the change at once. If saving it fails, they tell the user, undo it and return false. */
   add: (block: NewBlock) => Promise<boolean>;
   /** `scope` says which entries to change if the block repeats. */
@@ -67,11 +71,13 @@ export const useCalendar = create<CalendarState>((set, get) => {
   return {
     blocks: [],
     sessions: [],
+    google: { connected: false, events: [], problems: [] },
     period: null,
     loadFailed: false,
 
     show: (start, end) => {
       set({ period: { start, end } });
+      get().loadEvents();
       return get().load();
     },
 
@@ -87,6 +93,18 @@ export const useCalendar = create<CalendarState>((set, get) => {
         set({ loadFailed: true });
       }
     }),
+
+    loadEvents: async () => {
+      const { period } = get();
+      if (!period) return;
+      try {
+        const google = await blocksApi.events(toRfc3339(period.start), toRfc3339(period.end));
+        if (get().period === period) set({ google });
+      } catch (error) {
+        // `load` tells the user when the server can't be reached.
+        console.error('Failed to load the events', error);
+      }
+    },
 
     add: (block) => {
       const now = new Date().toISOString();

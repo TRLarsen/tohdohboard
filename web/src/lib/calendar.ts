@@ -1,4 +1,4 @@
-import type { BlockTime, DayPart, TimeBlock, Weekday } from '@/types';
+import type { BlockTime, CalendarEvent, DayPart, TimeBlock, Weekday } from '@/types';
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
@@ -60,6 +60,29 @@ export const weekdayName = (day: Weekday, length: 'long' | 'short') =>
 /** Whether an entry is a long one that tasks are planned within, such as "Work" or "Sleep". */
 export const isBackdrop = ({ taskId, time }: TimeBlock) =>
   !taskId && time.kind === 'fixed' && Date.parse(time.end) - Date.parse(time.start) >= 4 * HOUR;
+
+/** From when to when an event is. */
+export const eventSpan = ({ allDay, start, end }: CalendarEvent): [Date, Date] =>
+  (allDay ? [localDate(start), localDate(end)] : [new Date(start), new Date(end)]);
+
+/** The title is missing if the calendar shares only when its owner is busy. */
+export const eventTitle = (event: CalendarEvent) => event.title || 'Busy';
+
+/** When an event is, in words. */
+export function eventWords(event: CalendarEvent): string {
+  const [start, end] = eventSpan(event);
+  const day = { weekday: 'short', month: 'short', day: 'numeric' } as const;
+  if (event.allDay) {
+    // The last day is the one before the end.
+    const last = new Date(end.getFullYear(), end.getMonth(), end.getDate() - 1);
+    return `${new Intl.DateTimeFormat(undefined, day).formatRange(start, last)}, all day`;
+  }
+  return new Intl.DateTimeFormat(undefined, { ...day, hour: 'numeric', minute: '2-digit' }).formatRange(start, end);
+}
+
+/** Whether an event is worth more hours on the screen. As with `isBackdrop`, long ones aren't. */
+export const stretchesHours = (event: CalendarEvent) =>
+  !event.allDay && Date.parse(event.end) - Date.parse(event.start) < 4 * HOUR;
 
 export const dayPartNames: Record<DayPart, string> = {
   any: 'Any time',
