@@ -103,9 +103,10 @@ export const TimingDiagram: React.FC<TimingDiagramProps> = props => {
   const levelOf = levels(spans);
   // An event without a length would be invisible.
   const eventSpans = events.map(eventSpan).map(([start, end]): [Date, Date] => [start, end > start ? end : new Date(start.getTime() + 15 * 60_000)]);
+  // `width` is 0 until the diagram has been measured.
   // In long views many events are drawn wider than they are, and shouldn't cover each other.
   const eventLevels = levels(eventSpans.map(([start, end]): [Date, Date] => {
-    const [left, right] = [position(scale, start) * width, position(scale, end) * width];
+    const [left, right] = [start, end].map(d => position(scale, d) * (width || 1000));
     return [new Date(left * 1000), new Date(Math.max(right, left + MIN_EVENT_WIDTH) * 1000)];
   }));
   const draggedKey = preview && 'block' in preview.drag ? entryKey(preview.drag.block) : null;

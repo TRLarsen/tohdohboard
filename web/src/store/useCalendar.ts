@@ -23,8 +23,8 @@ interface CalendarState {
   blocks: TimeBlock[];
   /** When tasks were being worked on in that period. */
   sessions: WorkSession[];
-  /** What is known about that period from Google Calendar. */
-  google: EventsData;
+  /** What is known about that period from Google Calendar. Null until the server has answered. */
+  google: EventsData | null;
   /** Whether `google` is about this period. It is still about the last one while Google is being read. */
   eventsState: 'loading' | 'loaded' | 'failed';
   period: { start: Date; end: Date } | null;
@@ -75,7 +75,7 @@ export const useCalendar = create<CalendarState>((set, get) => {
   return {
     blocks: [],
     sessions: [],
-    google: { connected: false, events: [], problems: [] },
+    google: null,
     eventsState: 'loading',
     period: null,
     loadFailed: false,
