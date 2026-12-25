@@ -99,6 +99,12 @@ pub struct TimeBlock {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     #[cfg_attr(test, ts(optional, as = "Option<String>"))]
     pub note: String,
+    /// The swimlanes to focus while it runs, for a block such as "Work" that
+    /// isn't for a task. They may have been deleted since. A block for a task
+    /// focuses the swimlane of the task.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(optional, as = "Option<Vec<String>>"))]
+    pub context_ids: Vec<String>,
     /// When it is. For a repeating block that is stored, the first time; in the
     /// reply to `GET /api/blocks`, one of the times in the period.
     pub time: BlockTime,
@@ -147,6 +153,11 @@ pub struct NewBlock {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub note: Option<String>,
+    /// See `TimeBlock`. They have to be on the board. Ignored if there is a
+    /// `taskId`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub context_ids: Option<Vec<String>>,
     /// When it is.
     pub time: BlockTime,
     /// On which days it repeats. It starts on the first of them that isn't
@@ -169,6 +180,11 @@ pub struct BlockChanges {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub note: Option<String>,
+    /// See `TimeBlock`. They have to be on the board, and can't be set on a
+    /// block for a task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub context_ids: Option<Vec<String>>,
     /// See `TimeBlock`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
@@ -178,6 +194,29 @@ pub struct BlockChanges {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub repeat: Option<Repeat>,
+}
+
+/// Something planned for now that focuses swimlanes.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct FocusReason {
+    /// The title of the task or the time block.
+    pub title: String,
+    /// When it is over, as RFC 3339 with an offset.
+    pub end: String,
+}
+
+/// Reply to `GET /api/focus`: what to concentrate on now, according to the time
+/// blocks. Blocks without a fixed time don't count.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct FocusData {
+    /// The swimlanes of everything that is planned for now, in the order of the
+    /// board. Empty if nothing is.
+    pub context_ids: Vec<String>,
+    /// Why they are in focus, first the one that is over first.
+    pub reasons: Vec<FocusReason>,
 }
 
 /// A part of a worked session that counts as worked.

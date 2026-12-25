@@ -144,8 +144,8 @@ archived or deleted.
 | Route | Body | Response |
 |---|---|---|
 | `GET /api/blocks?start=&end=` | | `{ "blocks": [...] }` for a period of at most 100 days |
-| `POST /api/blocks` | `taskId` or `title`, `time`, optionally a `note`, and `repeat` if it repeats | The new block |
-| `PATCH /api/blocks/{id}` | `time`, `note`, `repeat`, or `title` if it has no task | The changed block |
+| `POST /api/blocks` | `taskId` or `title`, `time`, optionally a `note`, `contextIds`, and `repeat` if it repeats | The new block |
+| `PATCH /api/blocks/{id}` | `time`, `note`, `repeat`, and `title` or `contextIds` if it has no task | The changed block |
 | `DELETE /api/blocks/{id}` | | |
 
 `time` is `{ "kind": "fixed", "start", "end", "timeZone" }` with times such as
@@ -159,6 +159,15 @@ clocks change. `GET` returns it once for each time in the period, always with th
 same `id`. To change or delete entries, add `?date=2026-01-05&scope=one` or
 `scope=later` to the URL. `one` turns that entry into a block of its own; `later`
 leaves the entries before it as they were.
+
+### Focus
+
+`GET /api/focus` says what is planned for now, so that every client can focus the
+same swimlanes: `{ "contextIds": ["work"], "reasons": [{ "title", "end" }] }`. A
+block for a task counts for the task's swimlane. Another block, such as "Work",
+counts for the swimlanes in its `contextIds`. If several blocks run at once, the
+swimlanes of all of them are in focus. Loose blocks never count, because they
+have no set time.
 
 ## Documentation
 

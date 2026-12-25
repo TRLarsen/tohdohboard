@@ -10,7 +10,7 @@ use axum::{Json, Router};
 use chrono::Utc;
 use serde_json::{Value, json};
 use tohdohboard_types::{
-    ArchivedCount, BlockChanges, BlocksData, EndSprint, GoalChanges, NewBlock,
+    ArchivedCount, BlockChanges, BlocksData, EndSprint, FocusData, GoalChanges, NewBlock,
     NewProgress, NewSprint, NewWork, PlanningData, RestoredCount, SettingsChanges, SprintChanges,
     TaskIds, TimeBlock, WorkChanges, WorkedData,
 };
@@ -20,6 +20,7 @@ use tower_http::services::{ServeDir, ServeFile};
 use crate::AppState;
 use crate::archive;
 use crate::blocks::{self, Period, Selection};
+use crate::focus;
 use crate::moves::{self, Stay};
 use crate::planning::{self, Planning, Refusal, Tasks};
 use crate::store::{Board, BoardFiles};
@@ -58,6 +59,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/sprints/:id/end", post(post_sprint_end))
         .route("/api/blocks", get(get_blocks).post(post_block))
         .route("/api/blocks/:id", patch(patch_block).delete(delete_block))
+        .route("/api/focus", get(get_focus))
         .route("/api/worked", get(get_worked).post(post_worked))
         .route("/api/worked/:id", patch(patch_worked).delete(delete_worked))
         // Keeps mistyped API paths from being answered by the web app.
@@ -462,6 +464,12 @@ async fn get_blocks(
     Ok(Json(BlocksData { blocks }))
 }
 
+/// `GET /api/focus`: the swimlanes that are planned for now.
+async fn get_focus(board: Board) -> Result<Json<FocusData>, AppError> {
+    let (stored, doc) = board.with_files(|files| Ok((files.read_blocks()?, files.read_board()?))).await?;
+    Ok(Json(focus::at(stored.blocks, &doc, Utc::now())))
+}
+
 /// `GET /api/worked?start=&end=`: when tasks were worked on.
 async fn get_worked(
     board: Board,
@@ -548,7 +556,7 @@ async fn patch_block(
     let block = board
         .with_files(move |files| {
             let mut stored = files.read_blocks()?;
-            let block = blocks::change(&mut stored, &id, &selection, body, Utc::now())?;
+            let block = blocks::change(&mut stored, &id, &selection, body, &files.read_board()?, Utc::now())?;
             files.write_blocks(&stored)?;
             Ok(block)
         })

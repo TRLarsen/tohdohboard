@@ -738,6 +738,12 @@ title: string,
  */
 note?: string, 
 /**
+ * The swimlanes to focus while it runs, for a block such as "Work" that
+ * isn't for a task. They may have been deleted since. A block for a task
+ * focuses the swimlane of the task.
+ */
+contextIds?: Array<string>, 
+/**
  * When it is. For a repeating block that is stored, the first time; in the
  * reply to `GET /api/blocks`, one of the times in the period.
  */
@@ -771,6 +777,34 @@ export type BlocksData = {
 blocks: Array<TimeBlock>, };
 
 /**
+ * Something planned for now that focuses swimlanes.
+ */
+export type FocusReason = { 
+/**
+ * The title of the task or the time block.
+ */
+title: string, 
+/**
+ * When it is over, as RFC 3339 with an offset.
+ */
+end: string, };
+
+/**
+ * Reply to `GET /api/focus`: what to concentrate on now, according to the time
+ * blocks. Blocks without a fixed time don't count.
+ */
+export type FocusData = { 
+/**
+ * The swimlanes of everything that is planned for now, in the order of the
+ * board. Empty if nothing is.
+ */
+contextIds: Array<string>, 
+/**
+ * Why they are in focus, first the one that is over first.
+ */
+reasons: Array<FocusReason>, };
+
+/**
  * Body of `POST /api/blocks`. Needs a `taskId` or a `title`.
  */
 export type NewBlock = { 
@@ -786,6 +820,11 @@ title?: string,
  * See `TimeBlock`.
  */
 note?: string, 
+/**
+ * See `TimeBlock`. They have to be on the board. Ignored if there is a
+ * `taskId`.
+ */
+contextIds?: Array<string>, 
 /**
  * When it is.
  */
@@ -808,6 +847,11 @@ title?: string,
  * See `TimeBlock`.
  */
 note?: string, 
+/**
+ * See `TimeBlock`. They have to be on the board, and can't be set on a
+ * block for a task.
+ */
+contextIds?: Array<string>, 
 /**
  * See `TimeBlock`.
  */

@@ -1,6 +1,8 @@
 //! Time blocks: the rules, as functions over [`Blocks`]. Like
 //! [`planning`](crate::planning), without I/O.
 
+use std::collections::HashSet;
+
 use chrono::{DateTime, Datelike, Days, Duration, FixedOffset, NaiveDate, SecondsFormat, TimeZone, Utc};
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
@@ -8,6 +10,7 @@ use serde_json::{Map, Value};
 use tohdohboard_types::{BlockChanges, BlockTime, NewBlock, Repeat, RepeatScope, TimeBlock, Weekday};
 
 use crate::archive::{task_id, timestamp};
+use crate::focus::lane_ids;
 use crate::planning::{Refusal, new_id, parse_date};
 
 /// The version of the `blocks.json` format that this server writes.
@@ -210,11 +213,16 @@ pub fn add(blocks: &mut Blocks, new: NewBlock, board: &Value, now: DateTime<Utc>
         None => check_title(&new.title.unwrap_or_default())?,
     };
     let (time, repeat) = first_time(new.time, new.repeat)?;
+    let context_ids = match new.context_ids {
+        Some(ids) if new.task_id.is_none() => check_lanes(ids, board)?,
+        _ => Vec::new(),
+    };
     let block = TimeBlock {
         id: new_id(),
         task_id: new.task_id,
         title,
         note: new.note.unwrap_or_default().trim().to_owned(),
+        context_ids,
         time,
         repeat,
         skipped: Vec::new(),
@@ -229,7 +237,7 @@ pub fn add(blocks: &mut Blocks, new: NewBlock, board: &Value, now: DateTime<Utc>
 /// Changes the given fields of a block, or of the selected entries of a
 /// repeating one. Returns the changed block, which is a new one if only a part
 /// of the entries changed.
-pub fn change(blocks: &mut Blocks, id: &str, selection: &Selection, changes: BlockChanges, now: DateTime<Utc>) -> Result<TimeBlock> {
+pub fn change(blocks: &mut Blocks, id: &str, selection: &Selection, changes: BlockChanges, board: &Value, now: DateTime<Utc>) -> Result<TimeBlock> {
     let index = position(blocks, id)?;
     let selected = select(&blocks.blocks[index], selection)?;
     let mut block = blocks.blocks[index].clone();
@@ -259,6 +267,12 @@ pub fn change(blocks: &mut Blocks, id: &str, selection: &Selection, changes: Blo
     };
     if let Some(note) = changes.note {
         block.note = note.trim().to_owned();
+    }
+    if let Some(ids) = changes.context_ids {
+        if block.task_id.is_some() {
+            return invalid("The swimlane of this block comes from its task.");
+        }
+        block.context_ids = check_lanes(ids, board)?;
     }
     if let Some(time) = changes.time {
         check_time(&time)?;
@@ -362,6 +376,17 @@ fn check_title(title: &str) -> Result<String> {
         "" => invalid("Choose a task or give a title."),
         title => Ok(title.to_owned()),
     }
+}
+
+/// Checks that these swimlanes are on the board, and removes repeated ones.
+fn check_lanes(mut ids: Vec<String>, board: &Value) -> Result<Vec<String>> {
+    let mut seen = HashSet::new();
+    ids.retain(|id| seen.insert(id.clone()));
+    let on_board = lane_ids(board);
+    if ids.iter().any(|id| !on_board.contains(&id.as_str())) {
+        return invalid("This swimlane is no longer on the board.");
+    }
+    Ok(ids)
 }
 
 fn check_time(time: &BlockTime) -> Result<()> {

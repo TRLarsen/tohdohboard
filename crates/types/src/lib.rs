@@ -316,6 +316,8 @@ mod tests {
             declare::<RepeatScope>(&cfg),
             declare::<TimeBlock>(&cfg),
             declare::<BlocksData>(&cfg),
+            declare::<FocusReason>(&cfg),
+            declare::<FocusData>(&cfg),
             declare::<NewBlock>(&cfg),
             declare::<BlockChanges>(&cfg),
             declare::<WorkPart>(&cfg),

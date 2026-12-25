@@ -26,6 +26,7 @@
 //!   with a message for the user.
 //! * `GET /api/blocks?start=&end=` returns the time blocks of a period;
 //!   `POST /api/blocks`, `PATCH` and `DELETE /api/blocks/{id}` change them.
+//! * `GET /api/focus` returns the swimlanes that are planned for now.
 //! * `GET /api/worked?start=&end=` returns when tasks were being worked on;
 //!   `POST /api/worked`, `PATCH` and `DELETE /api/worked/{id}` correct that.
 //!
@@ -39,6 +40,7 @@
 //! * [`archive`]: pure archive and sweep logic.
 //! * [`planning`]: the rules for goals and sprints.
 //! * [`blocks`]: the rules for time blocks.
+//! * [`focus`]: which swimlanes the time blocks put in focus.
 //! * [`moves`]: the history of task moves.
 //! * [`work`]: the rules for worked time.
 //! * [`version`]: board versions, to detect conflicting saves.
@@ -50,6 +52,7 @@
 pub mod archive;
 pub mod blocks;
 pub mod config;
+pub mod focus;
 pub mod moves;
 pub mod planning;
 pub mod routes;
