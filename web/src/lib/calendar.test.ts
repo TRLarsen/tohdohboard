@@ -70,6 +70,8 @@ test('events from Google cover whole days or a time', () => {
   assert.deepEqual(eventSpan(trip).map(toRfc3339), ['2026-03-07T00:00:00-07:00', '2026-03-10T00:00:00-06:00']);
   assert.match(eventWords(trip), /Sat, Mar 7.*Mon, Mar 9, all day$/);
   assert.match(eventWords(event(true, '2026-03-07', '2026-03-08')), /^Sat, Mar 7, all day$/);
+  // Without a length, which Google shouldn't send.
+  assert.match(eventWords(event(true, '2026-03-07', '2026-03-07')), /^Sat, Mar 7, all day$/);
   const call = event(false, '2026-01-05T17:00:00+01:00', '2026-01-05T17:30:00+01:00');
   assert.deepEqual(eventSpan(call).map(toRfc3339), ['2026-01-05T09:00:00-07:00', '2026-01-05T09:30:00-07:00']);
   assert.equal(eventTitle(call), 'Busy');

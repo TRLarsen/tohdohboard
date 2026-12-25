@@ -42,6 +42,8 @@ interface TimingDiagramProps {
 
 const isSaved = (block: TimeBlock) => !block.id.startsWith('unsaved-');
 const eventKey = (event: CalendarEvent) => `${event.calendarId} ${event.id}`;
+/** In pixels, so that short events can be seen and clicked. */
+const MIN_EVENT_WIDTH = 8;
 const percent = (part: number) => `${part * 100}%`;
 
 const clock = (d: Date) => d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -101,7 +103,11 @@ export const TimingDiagram: React.FC<TimingDiagramProps> = props => {
   const levelOf = levels(spans);
   // An event without a length would be invisible.
   const eventSpans = events.map(eventSpan).map(([start, end]): [Date, Date] => [start, end > start ? end : new Date(start.getTime() + 15 * 60_000)]);
-  const eventLevels = levels(eventSpans);
+  // In long views many events are drawn wider than they are, and shouldn't cover each other.
+  const eventLevels = levels(eventSpans.map(([start, end]): [Date, Date] => {
+    const [left, right] = [position(scale, start) * width, position(scale, end) * width];
+    return [new Date(left * 1000), new Date(Math.max(right, left + MIN_EVENT_WIDTH) * 1000)];
+  }));
   const draggedKey = preview && 'block' in preview.drag ? entryKey(preview.drag.block) : null;
 
   const previewLabel = preview && (
@@ -185,7 +191,7 @@ export const TimingDiagram: React.FC<TimingDiagramProps> = props => {
             <h3 className="self-center text-xs text-neutral-500">Google Calendar</h3>
             <Track onDrag={onDrag} onClickTime={onClickTime} height={(Math.max(...eventLevels) + 1) * 26 + 6}>
               {events.map((event, i) => (
-                <Span key={eventKey(event)} scale={scale} from={eventSpans[i][0]} to={eventSpans[i][1]} className="min-w-2" style={{ top: eventLevels[i] * 26 + 3 }}>
+                <Span key={eventKey(event)} scale={scale} from={eventSpans[i][0]} to={eventSpans[i][1]} className="" style={{ top: eventLevels[i] * 26 + 3, minWidth: MIN_EVENT_WIDTH }}>
                   <button
                     // Capturing keeps an attempt to drag it from ending as a click on the free time below.
                     onPointerDown={e => { e.stopPropagation(); e.currentTarget.setPointerCapture(e.pointerId); }}

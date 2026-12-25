@@ -12,6 +12,8 @@ let lastRequest: Promise<unknown> = Promise.resolve();
 // Changes that are shown, but not saved yet. Answers from before them would undo them on the screen.
 let unsaved = 0;
 let nextTemporaryId = 0;
+// The request for events that is waiting for an answer, or about to be sent.
+let eventsRequest = new AbortController();
 
 const entriesOf = (block: TimeBlock, scope?: RepeatScope) =>
   (block.repeat && scope ? { date: dayOf(block.time), scope } : undefined);
@@ -23,6 +25,8 @@ interface CalendarState {
   sessions: WorkSession[];
   /** What is known about that period from Google Calendar. */
   google: EventsData;
+  /** Whether `google` is about this period. It is still about the last one while Google is being read. */
+  eventsState: 'loading' | 'loaded' | 'failed';
   period: { start: Date; end: Date } | null;
   loadFailed: boolean;
 
@@ -72,11 +76,12 @@ export const useCalendar = create<CalendarState>((set, get) => {
     blocks: [],
     sessions: [],
     google: { connected: false, events: [], problems: [] },
+    eventsState: 'loading',
     period: null,
     loadFailed: false,
 
     show: (start, end) => {
-      set({ period: { start, end } });
+      set({ period: { start, end }, eventsState: 'loading' });
       get().loadEvents();
       return get().load();
     },
@@ -97,12 +102,20 @@ export const useCalendar = create<CalendarState>((set, get) => {
     loadEvents: async () => {
       const { period } = get();
       if (!period) return;
+      // Requests for periods that are no longer shown would hold up the others.
+      eventsRequest.abort();
+      eventsRequest = new AbortController();
+      const { signal } = eventsRequest;
       try {
-        const google = await blocksApi.events(toRfc3339(period.start), toRfc3339(period.end));
-        if (get().period === period) set({ google });
+        // Stepping quickly through periods asks only for the last one.
+        await new Promise(resolve => setTimeout(resolve, 150));
+        if (signal.aborted) return;
+        const google = await blocksApi.events(toRfc3339(period.start), toRfc3339(period.end), signal);
+        if (!signal.aborted) set({ google, eventsState: 'loaded' });
       } catch (error) {
-        // `load` tells the user when the server can't be reached.
+        if (signal.aborted) return;
         console.error('Failed to load the events', error);
+        set({ eventsState: 'failed' });
       }
     },
 

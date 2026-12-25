@@ -21,7 +21,8 @@ export const blocksApi = {
   worked: async (start: string, end: string) =>
     (await request<WorkedData>('GET', `/worked?${new URLSearchParams({ start, end })}`)).sessions,
   /** Events from Google Calendar between two RFC 3339 times. */
-  events: (start: string, end: string) => request<EventsData>('GET', `/events?${new URLSearchParams({ start, end })}`),
+  events: (start: string, end: string, signal: AbortSignal) =>
+    request<EventsData>('GET', `/events?${new URLSearchParams({ start, end })}`, undefined, signal),
   addWork: (work: NewWork) => request<void>('POST', '/worked', work),
   changeWork: (id: string, changes: WorkChanges) => request<void>('PATCH', workPath(id), changes),
   deleteWork: (id: string) => request<void>('DELETE', workPath(id)),
