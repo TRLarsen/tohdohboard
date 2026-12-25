@@ -77,19 +77,59 @@ async fn conditional_save_does_not_replace_corrupt_board() {
 }
 
 #[tokio::test]
-async fn browsers_on_other_origins_can_use_versions() {
+async fn the_development_server_can_use_versions() {
     let t = TestApp::new("");
     let origin = ("origin", "http://localhost:3000");
-    let r = t.send("GET", "/api/data", &[origin], None).await;
+    let host = ("host", "localhost:3001");
+    let r = t.send("GET", "/api/data", &[origin, host], None).await;
     assert_eq!(r.headers["access-control-expose-headers"], "etag");
     let preflight = [
         origin,
+        host,
         ("access-control-request-method", "PUT"),
         ("access-control-request-headers", "content-type,if-match"),
     ];
     let r = t.send("OPTIONS", "/api/data", &preflight, None).await;
     assert_eq!(r.status, StatusCode::OK);
     assert_eq!(r.headers["access-control-allow-headers"], "*");
+}
+
+#[tokio::test]
+async fn browsers_keep_other_websites_away() {
+    let t = TestApp::new("");
+    for (origin, host, allowed) in [
+        ("http://localhost:3000", "localhost:3001", true),
+        ("http://my-server:3000", "my-server:3001", true),
+        ("http://[::1]:3000", "[::1]:3001", true),
+        ("https://example.com", "localhost:3001", false),
+        ("http://example.com:3000", "localhost:3001", false),
+        ("http://localhost:8080", "localhost:3001", false),
+        ("null", "localhost:3001", false),
+    ] {
+        for path in ["/api/data", "/api/blocks", "/api/events"] {
+            for method in ["PUT", "POST", "PATCH", "DELETE"] {
+                let headers = [("origin", origin), ("host", host), ("access-control-request-method", method)];
+                let r = t.send("OPTIONS", path, &headers, None).await;
+                assert_eq!(r.headers.contains_key("access-control-allow-origin"), allowed, "{origin} {path}");
+            }
+            let r = t.send("GET", path, &[("origin", origin), ("host", host)], None).await;
+            assert_eq!(r.headers.contains_key("access-control-allow-origin"), allowed, "{origin} {path}");
+        }
+    }
+}
+
+/// Browsers send this without asking first, so the server has to refuse it.
+#[tokio::test]
+async fn changes_have_to_be_sent_as_json() {
+    let t = TestApp::new("");
+    let paths = [
+        "archive", "archive/restore", "goals", "goals/a/log", "sprints", "sprints/a/tasks",
+        "sprints/a/tasks/remove", "sprints/a/end", "blocks", "worked",
+    ];
+    for path in paths {
+        let r = t.send("POST", &format!("/api/{path}"), &[("content-type", "text/plain")], None).await;
+        assert_eq!(r.status, StatusCode::UNSUPPORTED_MEDIA_TYPE, "{path}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
