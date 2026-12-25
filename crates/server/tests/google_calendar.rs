@@ -1,0 +1,164 @@
+//! Reading Google Calendar, against a small imitation of Google.
+
+mod common;
+
+use std::sync::{Arc, Mutex};
+
+use aws_lc_rs::rsa::{KeyPair, KeySize};
+use aws_lc_rs::signature::{KeyPair as _, RSA_PKCS1_2048_8192_SHA256, UnparsedPublicKey};
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use base64::Engine;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use common::TestApp;
+use serde_json::{Value, json};
+use std::collections::HashMap;
+
+#[derive(Clone, Default)]
+struct Fake {
+    /// The queries for events, and `token` for each request for a token.
+    requests: Arc<Mutex<Vec<String>>>,
+    public_key: Arc<Mutex<Vec<u8>>>,
+    /// If set, every request for events fails with this.
+    failure: Arc<Mutex<Option<(u16, &'static str)>>>,
+}
+
+/// Accepts what Google documents: a statement signed with the account's key.
+async fn token(State(fake): State<Fake>, body: String) -> Response {
+    fake.requests.lock().unwrap().push("token".into());
+    let assertion = body
+        .strip_prefix("grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=")
+        .unwrap();
+    let (text, signature) = assertion.rsplit_once('.').unwrap();
+    let key = fake.public_key.lock().unwrap().clone();
+    let signature = URL_SAFE_NO_PAD.decode(signature).unwrap();
+    UnparsedPublicKey::new(&RSA_PKCS1_2048_8192_SHA256, key).verify(text.as_bytes(), &signature).unwrap();
+
+    let parts: Vec<Value> = text
+        .split('.')
+        .map(|p| serde_json::from_slice(&URL_SAFE_NO_PAD.decode(p).unwrap()).unwrap())
+        .collect();
+    assert_eq!(parts[0], json!({ "alg": "RS256", "typ": "JWT" }));
+    assert_eq!(parts[1]["iss"], "robot@example.com");
+    assert_eq!(parts[1]["scope"], "https://www.googleapis.com/auth/calendar.events.readonly");
+    assert!(parts[1]["aud"].as_str().unwrap().ends_with("/token"));
+    assert_eq!(parts[1]["exp"].as_i64().unwrap() - parts[1]["iat"].as_i64().unwrap(), 3600);
+    Json(json!({ "access_token": "secret", "expires_in": 3600, "token_type": "Bearer" })).into_response()
+}
+
+async fn events(
+    State(fake): State<Fake>,
+    Path(calendar): Path<String>,
+    Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+) -> Response {
+    assert_eq!(headers["authorization"], "Bearer secret");
+    assert_eq!((query["singleEvents"].as_str(), query["orderBy"].as_str()), ("true", "startTime"));
+    let page = query.get("pageToken").cloned().unwrap_or_default();
+    let request = format!("{calendar} {} {} {page}", query["timeMin"], query["timeMax"]);
+    fake.requests.lock().unwrap().push(request.trim_end().into());
+    if let Some((status, text)) = *fake.failure.lock().unwrap() {
+        return (StatusCode::from_u16(status).unwrap(), text).into_response();
+    }
+    if calendar != "me@example.com" {
+        return (StatusCode::NOT_FOUND, "notFound").into_response();
+    }
+    let time = |t: &str| json!({ "dateTime": t, "timeZone": "America/Denver" });
+    Json(match page.as_str() {
+        "" => json!({ "nextPageToken": "2 &", "items": [
+            { "id": "w1", "recurringEventId": "w", "status": "confirmed", "eventType": "default", "summary": "Work",
+              "start": time("2026-01-05T09:00:00-07:00"), "end": time("2026-01-05T17:00:00-07:00") },
+            { "id": "x", "status": "cancelled" },
+            { "id": "declined", "summary": "Party", "start": time("2026-01-05T19:00:00-07:00"), "end": time("2026-01-05T20:00:00-07:00"),
+              "attendees": [{ "responseStatus": "accepted" }, { "self": true, "responseStatus": "declined" }] },
+            { "id": "home", "eventType": "workingLocation", "start": { "date": "2026-01-05" }, "end": { "date": "2026-01-06" } },
+        ] }),
+        "2 &" => json!({ "items": [
+            { "id": "trip", "attendees": [{ "responseStatus": "declined" }, { "self": true, "responseStatus": "accepted" }], "start": { "date": "2026-01-05" }, "end": { "date": "2026-01-08" } },
+        ] }),
+        other => panic!("page {other}"),
+    })
+    .into_response()
+}
+
+/// Starts the imitation, and a server that reads `calendars` from it.
+async fn start(calendars: &[&str]) -> (TestApp, Fake) {
+    let fake = Fake::default();
+    let key = KeyPair::generate(KeySize::Rsa2048).unwrap();
+    *fake.public_key.lock().unwrap() = key.public_key().as_ref().to_vec();
+    let app = Router::new()
+        .route("/token", post(token))
+        .route("/api/calendars/:id/events", get(events))
+        .with_state(fake.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    let keys = tempfile::tempdir().unwrap().keep();
+    let key_file = keys.join("key.json");
+    let der = aws_lc_rs::encoding::AsDer::<aws_lc_rs::encoding::Pkcs8V1Der>::as_der(&key).unwrap();
+    let pem = format!("-----BEGIN PRIVATE KEY-----\n{}\n-----END PRIVATE KEY-----\n", STANDARD.encode(der.as_ref()));
+    let doc = json!({ "client_email": "robot@example.com", "private_key": pem, "token_uri": format!("{url}/token") });
+    std::fs::write(&key_file, doc.to_string()).unwrap();
+    let config = format!("[google]\nkey_file = {key_file:?}\ncalendars = {calendars:?}\napi_url = \"{url}/api\"");
+    (TestApp::new(&config), fake)
+}
+
+const WEEK: &str = "/api/events?start=2026-01-05T00:00:00-07:00&end=2026-01-12T00:00:00-07:00";
+
+#[tokio::test]
+async fn reads_all_pages_and_reuses_the_answer() {
+    let (t, fake) = start(&["me@example.com"]).await;
+    let data = t.get(WEEK).await.json();
+    assert_eq!(data, json!({ "connected": true, "problems": [], "events": [
+        { "id": "w1", "calendarId": "me@example.com", "seriesId": "w", "title": "Work", "allDay": false,
+          "start": "2026-01-05T09:00:00-07:00", "end": "2026-01-05T17:00:00-07:00" },
+        { "id": "trip", "calendarId": "me@example.com", "title": "", "allDay": true,
+          "start": "2026-01-05", "end": "2026-01-08" },
+    ] }));
+    assert_eq!(t.get(WEEK).await.json(), data);
+    // Another period reads events again, but doesn't need another token.
+    t.get("/api/events?start=2026-01-12T00:00:00Z&end=2026-01-13T00:00:00Z").await;
+    assert_eq!(*fake.requests.lock().unwrap(), [
+        "token",
+        "me@example.com 2026-01-05T07:00:00Z 2026-01-12T07:00:00Z",
+        "me@example.com 2026-01-05T07:00:00Z 2026-01-12T07:00:00Z 2 &",
+        "me@example.com 2026-01-12T00:00:00Z 2026-01-13T00:00:00Z",
+        "me@example.com 2026-01-12T00:00:00Z 2026-01-13T00:00:00Z 2 &",
+    ]);
+}
+
+#[tokio::test]
+async fn one_calendar_that_is_not_shared_does_not_hide_the_others() {
+    let (t, _) = start(&["other@example.com", "me@example.com"]).await;
+    let data = t.get(WEEK).await.json();
+    assert_eq!(data["events"].as_array().unwrap().len(), 2);
+    let problem = data["problems"][0].as_str().unwrap();
+    assert!(problem.contains("other@example.com") && problem.contains("robot@example.com"), "{problem}");
+}
+
+#[tokio::test]
+async fn problems_are_explained_without_secrets() {
+    let (t, fake) = start(&["me@example.com"]).await;
+    *fake.failure.lock().unwrap() = Some((403, "accessNotConfigured"));
+    let data = t.get(WEEK).await.json();
+    assert!(data["problems"][0].as_str().unwrap().contains("Turn on the Google Calendar API"), "{data}");
+
+    // Google isn't asked again right away.
+    let requests = fake.requests.lock().unwrap().len();
+    assert_eq!(t.get(WEEK).await.json(), data);
+    assert_eq!(fake.requests.lock().unwrap().len(), requests);
+
+    let config = "[google]\nkey_file = \"/nonexistent/key.json\"\ncalendars = [\"a\"]";
+    let data = TestApp::new(config).get(WEEK).await.json();
+    assert!(data["problems"][0].as_str().unwrap().contains("key file can't be read"), "{data}");
+}
+
+#[tokio::test]
+async fn without_configuration_nothing_is_connected() {
+    let data = TestApp::new("").get(WEEK).await.json();
+    assert_eq!(data, json!({ "connected": false, "events": [], "problems": [] }));
+}

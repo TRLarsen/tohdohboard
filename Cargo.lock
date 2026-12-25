@@ -1775,11 +1775,15 @@ name = "tohdohboard-server"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "aws-lc-rs",
  "axum",
+ "base64",
  "chrono",
  "chrono-tz",
  "dirs",
  "http-body-util",
+ "reqwest",
+ "rustls-pki-types",
  "serde",
  "serde_json",
  "tempfile",

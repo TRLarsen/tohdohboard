@@ -10,7 +10,7 @@ use axum::{Json, Router};
 use chrono::Utc;
 use serde_json::{Value, json};
 use tohdohboard_types::{
-    ArchivedCount, BlockChanges, BlocksData, EndSprint, FocusData, GoalChanges, NewBlock,
+    ArchivedCount, BlockChanges, BlocksData, EndSprint, EventsData, FocusData, GoalChanges, NewBlock,
     NewProgress, NewSprint, NewWork, PlanningData, RestoredCount, SettingsChanges, SprintChanges,
     TaskIds, TimeBlock, WorkChanges, WorkedData,
 };
@@ -62,6 +62,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/focus", get(get_focus))
         .route("/api/worked", get(get_worked).post(post_worked))
         .route("/api/worked/:id", patch(patch_worked).delete(delete_worked))
+        .route("/api/events", get(get_events))
         // Keeps mistyped API paths from being answered by the web app.
         .route("/api/*path", any(|| async { StatusCode::NOT_FOUND }))
         .layer(cors)
@@ -527,6 +528,15 @@ async fn correct_work(
 fn recorded_work(files: &BoardFiles) -> anyhow::Result<Vec<Stay>> {
     let column = files.read_planning()?.settings.work_column;
     Ok(moves::stays(&files.read_moves()?, &column))
+}
+
+/// `GET /api/events?start=&end=`: the events of a period from the connected
+/// calendars. Calendars that can't be read are reported in the reply.
+async fn get_events(
+    State(state): State<AppState>,
+    Query(period): Query<Period>,
+) -> Result<Json<EventsData>, AppError> {
+    Ok(Json(state.calendar.events(&period.parse()?).await))
 }
 
 /// `POST /api/blocks`: sets time aside. Answers with the new block.
