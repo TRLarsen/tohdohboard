@@ -62,8 +62,10 @@ export const isBackdrop = ({ taskId, time }: TimeBlock) =>
   !taskId && time.kind === 'fixed' && Date.parse(time.end) - Date.parse(time.start) >= 4 * HOUR;
 
 /** From when to when an event is. */
-export const eventSpan = ({ allDay, start, end }: CalendarEvent): [Date, Date] =>
-  (allDay ? [localDate(start), localDate(end)] : [new Date(start), new Date(end)]);
+export function eventSpan({ allDay, start, end }: CalendarEvent): [Date, Date] {
+  if (!allDay) return [new Date(start), new Date(end)];
+  return [localDate(start), localDate(end > start ? end : start, '00:00', end > start ? 0 : 1)];
+}
 
 /** The title is missing if the calendar shares only when its owner is busy. */
 export const eventTitle = (event: CalendarEvent) => event.title || 'Busy';

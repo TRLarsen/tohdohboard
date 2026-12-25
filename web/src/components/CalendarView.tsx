@@ -4,8 +4,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Plus, SlidersHorizontal } from 'lucide-react';
 import type { BlockTime, CalendarEvent, Task, TimeBlock, WorkSession } from '@/types';
 import { doneColumnId, withFields } from '@/lib/board';
-import { dayOf, entryKey, eventSpan, plannedHours, stretchesHours, timeText } from '@/lib/calendar';
-import { currentTask, daysOf, deadlineOf, draggedTime, drawnSpan, isDetailed, rowsFor, scaleFor, snapFor, startOf, step, viewNames, type View } from '@/lib/timeline';
+import { dayOf, entryKey, eventSpan, eventTitle, plannedHours, stretchesHours, timeText } from '@/lib/calendar';
+import { currentTask, daysOf, deadlineOf, draggedTime, drawnSpan, isDetailed, isOutside, rowsFor, scaleFor, snapFor, startOf, step, viewNames, type View } from '@/lib/timeline';
 import { useCalendar } from '@/store/useCalendar';
 import { usePlanning } from '@/store/usePlanning';
 import { useStore } from '@/store/useStore';
@@ -71,7 +71,7 @@ function suggestedWork(time: BlockTime) {
 export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask }) => {
   const { tasks: allTasks, contexts, columns, serverChanges, updateTask } = useStore();
   const { planning } = usePlanning();
-  const { blocks, sessions, google, loadFailed, show, load, loadEvents, add, change } = useCalendar();
+  const { blocks, sessions, google, eventsState, loadFailed, show, load, loadEvents, add, change } = useCalendar();
   const [view, setView] = useState(readView);
   const [now, setNow] = useState(() => new Date());
   const [anchor, setAnchor] = useState(now);
@@ -92,13 +92,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask })
 
   // The server reads Google at most once a minute.
   const { connected } = google;
+  const eventsFailed = eventsState === 'failed';
   useEffect(() => {
-    if (!connected) return;
+    if (!connected && !eventsFailed) return;
     const timer = setInterval(() => {
       if (document.visibilityState === 'visible') loadEvents();
     }, 60_000);
     return () => clearInterval(timer);
-  }, [connected, loadEvents]);
+  }, [connected, eventsFailed, loadEvents]);
 
   const sprint = planning?.sprint ?? undefined;
   const days = daysOf(view, anchor, firstWeekday(), sprint);
@@ -156,6 +157,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask })
   });
   const fitted = scaleFor(days, blocks, [...sessions, ...events.filter(stretchesHours)], detailed && isToday ? [...setTimes, now] : setTimes);
   const scale = allHours ? { ...fitted, from: 0, to: 24 } : fitted;
+
+  // Such as a night's sleep, for which the hours aren't stretched.
+  const outside = events.filter(event => event.end !== event.start && isOutside(scale, eventSpan(event)));
 
   const doneColumn = doneColumnId(columns);
   const shownTaskIds = new Set(tasks.map(t => t.id));
@@ -257,7 +261,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask })
           The calendar couldn&apos;t be loaded, so it may be out of date. <button onClick={load} className="underline">Try again</button>
         </p>
       )}
-      {google.problems.map(problem => <p key={problem} role="status" className="mb-3 text-sm text-amber-500 break-words">{problem} Its events may be missing or out of date.</p>)}
+      {eventsFailed && !loadFailed && (
+        <p role="status" className="mb-3 text-sm text-amber-500">
+          Events from Google Calendar couldn&apos;t be loaded, so they may be missing or out of date. <button onClick={loadEvents} className="underline">Try again</button>
+        </p>
+      )}
+      {google.problems.map(problem => <p key={problem} role="status" className="mb-3 text-sm text-amber-500 break-words">{problem} Events may be missing or out of date.</p>)}
       {fullDays.length > 0 && (
         <p className="mb-3 text-sm text-amber-500">
           More than {dayHours} hours of tasks planned: {fullDays.slice(0, 3).join('; ')}{fullDays.length > 3 && `; and ${fullDays.length - 3} more`}. Consider leaving room for things that come up.
@@ -274,6 +283,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask })
                 Only {contexts.find(c => c.id === defaultLane)?.name}{defaultLane === current?.contextId && ' (current task)'}
               </button>
             </div>
+          )}
+          {connected && eventsState === 'loading' && <p role="status" className="mb-3 text-xs text-neutral-400">Reading Google Calendar…</p>}
+          {outside.length > 0 && (
+            <p className="mb-3 text-xs text-neutral-400">
+              Outside the hours shown: {[...new Set(outside.map(eventTitle))].slice(0, 3).join(', ')}{new Set(outside.map(eventTitle)).size > 3 && ' and more'}. <button onClick={() => setAllHours(true)} className="underline">Show all 24 hours</button>
+            </p>
           )}
           <TimingDiagram
             scale={scale}

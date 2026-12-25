@@ -4,10 +4,11 @@ import { apiBase } from './apiBase';
 export class RefusedError extends Error {}
 
 /** Sends a request to one of the server's actions and returns its answer. */
-export async function request<T>(method: string, path: string, body?: object): Promise<T> {
+export async function request<T>(method: string, path: string, body?: object, signal?: AbortSignal): Promise<T> {
   const response = await fetch(`${apiBase()}${path}`, {
     method,
     cache: 'no-store',
+    signal,
     ...(body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   });
   if (response.status === 404 || response.status === 422) {
