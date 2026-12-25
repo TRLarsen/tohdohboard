@@ -94,7 +94,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask })
   }, [load]);
 
   // The server reads Google at most once a minute.
-  const { connected } = google;
+  const connected = google?.connected;
   const eventsFailed = eventsState === 'failed';
   useEffect(() => {
     if (!connected && !eventsFailed) return;
@@ -154,7 +154,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask })
   const setTimes = tasks.flatMap(t => [t.startTime && startOf(t), t.dueTime && deadlineOf(t)]).filter(d => d instanceof Date);
   // Those of the last period stay until the new ones have been read.
   const periodEnd = new Date(days[days.length - 1].getFullYear(), days[days.length - 1].getMonth(), days[days.length - 1].getDate() + 1);
-  const events = google.events.filter(event => {
+  const events = (google?.events ?? []).filter(event => {
     const [start, end] = eventSpan(event);
     return start < periodEnd && (end > days[0] || start >= days[0]);
   });
@@ -262,12 +262,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask })
           The calendar couldn&apos;t be loaded, so it may be out of date. <button onClick={load} className="underline">Try again</button>
         </p>
       )}
-      {eventsFailed && !loadFailed && (
+      {eventsFailed && connected !== false && !loadFailed && (
         <p role="status" className="mb-3 text-sm text-amber-500">
           Events from Google Calendar couldn&apos;t be loaded, so they may be missing or out of date. <button onClick={loadEvents} className="underline">Try again</button>
         </p>
       )}
-      {google.problems.map(problem => <p key={problem} role="status" className="mb-3 text-sm text-amber-500 break-words">{problem} Events may be missing or out of date.</p>)}
+      {google?.problems.map(problem => <p key={problem} role="status" className="mb-3 text-sm text-amber-500 break-words">{problem} Events may be missing or out of date.</p>)}
       {fullDays.length > 0 && (
         <p className="mb-3 text-sm text-amber-500">
           More than {dayHours} hours of tasks planned: {fullDays.slice(0, 3).join('; ')}{fullDays.length > 3 && `; and ${fullDays.length - 3} more`}. Consider leaving room for things that come up.
@@ -276,7 +276,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask })
 
       <div className="grid items-start gap-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
         <div className="min-w-0 lg:order-last">
-          <Legend workColumn={workColumn} hasGoogle={connected} />
+          <Legend workColumn={workColumn} hasGoogle={connected} isReading={eventsState === 'loading'} />
           {!detailed && shownLanes.length > 1 && (
             <div className="flex gap-4 mb-3 text-sm">
               <button onClick={() => setChosenLanes(new Set(contexts.map(c => c.id)))} disabled={shownLanes.every(id => openLanes.has(id))} className={foldClass}>Expand all</button>
@@ -285,7 +285,6 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask })
               </button>
             </div>
           )}
-          {connected && eventsState === 'loading' && <p role="status" className="mb-3 text-xs text-neutral-400">Reading Google Calendar…</p>}
           {outside.length > 0 && (
             <p className="mb-3 text-xs text-neutral-400">
               Outside the hours shown: {[...new Set(outside.map(eventTitle))].slice(0, 3).join(', ')}{new Set(outside.map(eventTitle)).size > 3 && ' and more'}. <button onClick={() => setAllHours(true)} className="underline">Show all 24 hours</button>
@@ -296,7 +295,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask })
             detailed={detailed}
             rows={rows}
             others={others}
-            events={events}
+            events={events.filter(event => !outside.includes(event))}
             onOpenEvent={event => setDialog({ name: 'event', event })}
             blocks={blocks}
             dayHours={dayHours}
@@ -356,12 +355,12 @@ const stepClass = `${secondaryButtonClass} flex items-center gap-1`;
 
 const foldClass = 'text-neutral-300 hover:text-white underline underline-offset-4 decoration-neutral-600 disabled:text-neutral-600 disabled:no-underline disabled:pointer-events-none';
 
-const Legend: React.FC<{ workColumn?: string; hasGoogle: boolean }> = ({ workColumn, hasGoogle }) => (
+const Legend: React.FC<{ workColumn?: string; hasGoogle?: boolean; isReading: boolean }> = ({ workColumn, hasGoogle, isReading }) => (
   <ul className="flex flex-wrap gap-x-5 gap-y-1 mb-4 text-xs text-neutral-400">
     <li className="flex items-center gap-2"><span className="w-6 h-3 border-x-2 border-neutral-200 bg-[linear-gradient(#e5e5e5,#e5e5e5)] bg-[length:100%_2px] bg-center bg-no-repeat" />Start to deadline</li>
     <li className="flex items-center gap-2"><span className="w-5 h-3.5 rounded-sm border border-dashed border-blue-400 bg-blue-950" />Planned</li>
     <li className="flex items-center gap-2"><span className="w-5 h-3.5 rounded-sm bg-blue-600" />Worked{workColumn && ` (in ${workColumn})`}</li>
     <li className="flex items-center gap-2"><span className="w-5 h-3.5 rounded-sm bg-red-600" />Worked after the deadline</li>
-    {hasGoogle && <li className="flex items-center gap-2"><span className="w-5 h-3.5 rounded-sm bg-violet-900" />Google Calendar</li>}
+    {hasGoogle && <li className="flex items-center gap-2"><span className="w-5 h-3.5 rounded-sm bg-violet-900" />Google Calendar<span role="status">{isReading && ' (reading…)'}</span></li>}
   </ul>
 );
