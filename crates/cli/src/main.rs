@@ -299,7 +299,7 @@ fn parse_time(s: &str) -> Result<String, String> {
 
 /// Changes a stored date and its time to what the user typed, as returned by
 /// [`parse_due`] and [`parse_time`]. Without a typed time, the stored one stays.
-/// A time never stays without its date.
+/// A stored time without a date means nothing, so it is dropped.
 ///
 /// # Errors
 ///
@@ -312,7 +312,9 @@ fn set_date(stored_date: &mut Option<String>, stored_time: &mut Option<String>, 
         (*stored_date, *stored_time) = (None, None);
         return Ok(());
     }
-    *stored_date = Some(date);
+    if stored_date.replace(date).is_none() {
+        *stored_time = None;
+    }
     if let Some(time) = time {
         *stored_time = Some(time).filter(|t| t != "none");
     }
@@ -407,10 +409,16 @@ fn run(storage: &Storage, command: Commands) -> Result<()> {
                 set_date(&mut task.start_date, &mut task.start_time, date, start_time)?;
             }
 
-            let title = task.title.clone();
+            let mut message = format!("Added task: {}", task.title);
+            if let Some(start) = with_time(&task.start_date, &task.start_time) {
+                message += &format!(", starts {start}");
+            }
+            if let Some(due) = with_time(&task.due_date, &task.due_time) {
+                message += &format!(", due {due}");
+            }
             data.tasks.push(task);
             storage.save(&data, version)?;
-            println!("Added task: {title}");
+            println!("{message}");
         }
         Commands::List { context, status } => {
             let mut table = Table::new();
@@ -695,6 +703,12 @@ mod tests {
     }
 
     #[test]
+    fn a_leftover_time_does_not_come_back_with_a_new_date() {
+        let task = saved_task(json!({ "dueTime": "17:05" }), &["due", "a", "2026-03-06"]).unwrap();
+        assert_eq!(json!([task["dueDate"], task["dueTime"]]), json!(["2026-03-06", null]));
+    }
+
+    #[test]
     fn a_task_can_be_added_with_times() {
         let add = |options: &[&str]| saved_task(json!({}), &[&["add", "New", "--context", "work"], options].concat());
         let task = add(&["--start", "2026-03-04", "--start-time", "08:00", "--due", "2026-03-06", "--due-time", "17:05"]).unwrap();
@@ -702,10 +716,18 @@ mod tests {
             json!([task["title"], task["startDate"], task["startTime"], task["dueDate"], task["dueTime"]]),
             json!(["New", "2026-03-04", "08:00", "2026-03-06", "17:05"])
         );
-        for alone in [["--due-time", "17:05"], ["--start-time", "17:05"]] {
-            assert!(add(&alone).is_err(), "{alone:?}");
+        for (option, other, date, time) in [("--due", "--start", "dueDate", "dueTime"), ("--start", "--due", "startDate", "startTime")] {
+            let time_option = format!("{option}-time");
+            let task = add(&[option, "2026-03-06", &time_option, "17:05"]).unwrap();
+            assert_eq!(json!([task[date], task[time]]), json!(["2026-03-06", "17:05"]));
+            let missing = format!("{option} <");
+            for options in [vec![&*time_option, "17:05"], vec![other, "2026-03-06", &time_option, "17:05"]] {
+                let err = add(&options).unwrap_err().to_string();
+                assert!(err.contains("required") && err.contains(&missing), "{options:?}: {err}");
+            }
+            let err = add(&[option, "none", &time_option, "17:05"]).unwrap_err();
+            assert!(err.to_string().contains("needs a date"), "{err}");
         }
-        assert!(add(&["--due", "none", "--due-time", "17:05"]).is_err());
     }
 
     #[test]
