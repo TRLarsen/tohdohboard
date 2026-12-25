@@ -21,6 +21,7 @@
 //! export TOHDOH_URL="http://localhost:3001/api/data"
 //!
 //! tohdoh add "Write report" --context work --status todo "First draft"
+//! tohdoh tui                           # full-screen app
 //! tohdoh list --context work
 //! tohdoh move 1a2b3c4d --status doing
 //! tohdoh add "Pay rent" --context work --due 2026-12-01
@@ -47,6 +48,7 @@
 //! * [`resolve`]: turning an id prefix into exactly one task.
 //! * [`archive`]: the `tohdoh archive` command group.
 //! * [`goals`] and [`sprints`]: the `tohdoh goal` and `tohdoh sprint` command groups.
+//! * [`tui`]: the full-screen app, `tohdoh tui`.
 //! * this module: the [`clap`] command-line definition and the command
 //!   implementations, all in [`run`].
 
@@ -60,6 +62,7 @@ mod sprints;
 mod storage;
 #[cfg(test)]
 mod test_server;
+mod tui;
 
 use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
@@ -90,6 +93,11 @@ struct Cli {
 /// is the summary, the rest appears in `tohdoh <command> --help`.
 #[derive(Subcommand, Clone)]
 enum Commands {
+    /// Open the board as a full-screen app
+    ///
+    /// Shows and changes the board, and shows the planned and worked time of a
+    /// day. Press `?` in it for the keys.
+    Tui,
     /// Add a task
     ///
     /// Create a task in the given context.
@@ -319,6 +327,7 @@ fn run(storage: &Storage, command: Commands) -> Result<()> {
     let version = version.as_deref();
 
     match command {
+        Commands::Tui => tui::run(storage)?,
         Commands::Add { title, context, status, due, start, goal, description } => {
             if !data.contexts.iter().any(|c| c.id == context) {
                 bail!("Context '{}' does not exist.", context);

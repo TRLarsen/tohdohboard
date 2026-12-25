@@ -229,7 +229,7 @@ fn table(planning: &PlanningData, all: bool) -> Table {
 
 /// Each shown goal with its depth, smaller goals right after the one they are
 /// part of. A goal whose parent isn't shown is at the top.
-fn in_tree_order(goals: &[GoalStatus], all: bool) -> Vec<(&GoalStatus, usize)> {
+pub fn in_tree_order(goals: &[GoalStatus], all: bool) -> Vec<(&GoalStatus, usize)> {
     fn add<'a>(shown: &[&'a GoalStatus], goal: &'a GoalStatus, depth: usize, out: &mut Vec<(&'a GoalStatus, usize)>) {
         out.push((goal, depth));
         for part in shown.iter().filter(|g| g.goal.parent_id.as_ref() == Some(&goal.goal.id)) {
