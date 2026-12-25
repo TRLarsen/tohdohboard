@@ -95,8 +95,8 @@ struct Cli {
 enum Commands {
     /// Open the board as a full-screen app
     ///
-    /// Shows the board, and the planned and worked time of a day. Press `?` in it
-    /// for the keys.
+    /// Shows and changes the board, and shows the planned and worked time of a
+    /// day. Press `?` in it for the keys.
     Tui,
     /// Add a task
     ///

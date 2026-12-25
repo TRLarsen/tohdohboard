@@ -49,6 +49,7 @@ Contexts and columns are referred to by their **id** (e.g. `work`, `todo`), not 
 
 * **Full-screen app**:
   `tohdoh tui` shows the board, and the planned and worked time of a day (`Tab` switches). Press `?` for the keys.
+  Tasks can be added, edited, moved, archived, deleted, and put into the sprint. Moving one to the column for work starts its worked time.
   It looks for changes made elsewhere every minute, and when its terminal gets the focus.
 * **Add a task**:
   `tohdoh add "Title" --context work --status todo "Description"`

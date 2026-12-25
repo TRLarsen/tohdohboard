@@ -1,6 +1,7 @@
 //! The frame around the views, and helpers for drawing text.
 
 use crate::tui::app::{App, View};
+use crate::tui::change::Change;
 use crate::tui::{board, day};
 use crate::with_time;
 use ratatui::Frame;
@@ -12,11 +13,17 @@ use tohdohboard_types::{Task, TohdohBoardData};
 
 const HELP: &str = "\
 Arrows or hjkl   Move around; in the day view, ← and → change the day
+Shift+arrows     Move the task to another column or swimlane (or HJKL)
+a                Add a task here
+e, Enter         Edit the task
+s                Put the task into the sprint, or take it out
+x                Archive the task
+d                Delete the task
 Tab, 1, 2        Switch between the board and the day
 Space            Fold or unfold the swimlane
 t                Go to today
 r                Load the latest changes now
-q                Quit
+q                Quit once everything is saved (Ctrl-C: at once)
 
 On the board, • marks tasks in the sprint, green ones are in progress,
 and red dates are late.
@@ -69,6 +76,9 @@ pub fn draw(frame: &mut Frame, app: &App) {
     };
     let block = Block::new().borders(Borders::TOP).border_style(Style::new().dim());
     frame.render_widget(Paragraph::new(text).wrap(Wrap { trim: false }).block(block), details);
+    if let Some(form) = &app.form {
+        form.draw(frame);
+    }
     if app.help {
         draw_help(frame);
     }
@@ -80,6 +90,10 @@ fn header_line(app: &App) -> Line<'static> {
         if is_open { span.bold().reversed() } else { span.dim() }
     };
     let mut line = vec![tab(" Board ", app.view == View::Board), " ".into(), tab(" Day ", app.view == View::Day), "  ".into()];
+    if app.is_saving() {
+        let text = if app.is_quitting() { "Quitting once everything is saved…  " } else { "Saving…  " };
+        line.push(text.yellow());
+    }
     if app.is_offline {
         line.push("Can't reach the server. This may be out of date.  ".red().bold());
     }
@@ -97,12 +111,19 @@ fn header_line(app: &App) -> Line<'static> {
 }
 
 fn footer_line(app: &App) -> Line<'static> {
+    if let Some(change) = &app.question {
+        let verb = if matches!(change, Change::Archive { .. }) { "Archive" } else { "Delete" };
+        let task = app.board().and_then(|board| board.tasks.iter().find(|t| t.id == change.task_id()));
+        // First what to press, in case the title is long.
+        let text = format!("{verb} this task? y yes, any other key no: {}", task.map_or("", |t| &t.title));
+        return Line::from(text).yellow().bold();
+    }
     if let Some(error) = &app.error {
         return Line::from(format!("{error}  (Esc)")).red().bold();
     }
     let keys = match app.view {
-        View::Board => "arrows move  space fold  tab day  ? help  q quit",
-        View::Day => "←→ day  ↑↓ task  t today  tab board  ? help  q quit",
+        View::Board => "arrows select  shift+arrows move  a add  e edit  s sprint  x archive  d delete  tab day  ? help  q quit",
+        View::Day => "←→ day  ↑↓ task  t today  e edit  tab board  ? help  q quit",
     };
     Line::from(keys).dim()
 }

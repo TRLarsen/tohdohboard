@@ -1,6 +1,10 @@
 //! `tohdoh tui`: the board as a full-screen app.
 //!
-//! * [`server`]: loads from the server, on a thread of its own.
+//! * [`server`]: loads from the server and changes things there, on a thread of
+//!   its own.
+//! * [`change`]: what can be changed, and how it fits on a board that has changed
+//!   elsewhere.
+//! * [`form`]: the form for a task.
 //! * [`app`]: the state of the app and what the keys do. Knows no terminal and
 //!   no network, so it can be tested.
 //! * [`board`] and [`day`]: the two views.
@@ -12,8 +16,10 @@
 
 mod app;
 mod board;
+mod change;
 mod day;
 mod draw;
+mod form;
 mod server;
 #[cfg(test)]
 mod tests;
@@ -23,7 +29,7 @@ use anyhow::{Context, Result};
 use app::App;
 use chrono::Local;
 use ratatui::DefaultTerminal;
-use ratatui::crossterm::event::{self, DisableFocusChange, EnableFocusChange, KeyEventKind};
+use ratatui::crossterm::event::{self, DisableBracketedPaste, DisableFocusChange, EnableBracketedPaste, EnableFocusChange, KeyEventKind};
 use ratatui::crossterm::execute;
 use server::Reply;
 use std::io::stdout;
@@ -49,18 +55,19 @@ impl From<Reply> for Event {
     }
 }
 
-/// Runs the app until the user quits.
+/// Runs the app until the user quits. The caller has checked that the server can
+/// be reached, so that a wrong address is an ordinary error.
 ///
 /// # Errors
 ///
 /// Fails if this isn't a terminal, or if it can't be read or drawn on.
-/// Problems with the server are shown in the app.
+/// Later problems with the server are shown in the app.
 pub fn run(storage: &Storage) -> Result<()> {
     let (events_in, events) = channel();
     let (requests, inbox) = channel();
     let mut terminal = ratatui::try_init().context("The app needs a terminal")?;
     let _restore = Restore;
-    execute!(stdout(), EnableFocusChange)?;
+    execute!(stdout(), EnableFocusChange, EnableBracketedPaste)?;
 
     let (storage, replies) = (storage.clone(), events_in.clone());
     thread::spawn(move || server::work(&storage, &inbox, &replies));
@@ -79,7 +86,7 @@ struct Restore;
 
 impl Drop for Restore {
     fn drop(&mut self) {
-        let _ = execute!(stdout(), DisableFocusChange);
+        let _ = execute!(stdout(), DisableFocusChange, DisableBracketedPaste);
         ratatui::restore();
     }
 }
@@ -91,6 +98,7 @@ fn main_loop(terminal: &mut DefaultTerminal, mut app: App, events: &Receiver<Eve
         terminal.draw(|frame| draw::draw(frame, &app))?;
         match events.recv_timeout(TICK) {
             Ok(Event::Terminal(event::Event::Key(key))) if key.kind != KeyEventKind::Release => app.on_key(key),
+            Ok(Event::Terminal(event::Event::Paste(text))) => app.on_paste(&text),
             Ok(Event::Terminal(event::Event::FocusGained)) => app.load(),
             Ok(Event::Terminal(_)) | Err(RecvTimeoutError::Timeout) => {}
             Ok(Event::Server(reply)) => app.on_reply(*reply),

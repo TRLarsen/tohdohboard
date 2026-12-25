@@ -1,6 +1,7 @@
 //! Tests that press keys and look at the screen.
 
 use crate::tui::app::{App, View};
+use crate::tui::change::{Change, Refusal};
 use crate::tui::day::midnight;
 use crate::tui::draw;
 use crate::tui::server::{Reply, Request, Snapshot};
@@ -83,7 +84,7 @@ fn snapshot() -> Snapshot {
 fn app() -> (App, Receiver<Request>) {
     let (sender, requests) = channel();
     let mut app = App::new(sender, at(11, 30));
-    app.on_reply(Reply { latest: Ok(snapshot()) });
+    app.on_reply(Reply { changed: None, latest: Ok(snapshot()) });
     (app, requests)
 }
 
@@ -136,11 +137,11 @@ fn the_cursor_moves_through_lanes_and_stays_on_its_task() {
     // Moved elsewhere, then deleted there.
     let mut latest = snapshot();
     latest.board.tasks[1].status = "doing".into();
-    app.on_reply(Reply { latest: Ok(latest) });
+    app.on_reply(Reply { changed: None, latest: Ok(latest) });
     assert_eq!((selected(&app), app.cursor.row), ("b", 0));
     let mut latest = snapshot();
     latest.board.tasks.remove(1);
-    app.on_reply(Reply { latest: Ok(latest) });
+    app.on_reply(Reply { changed: None, latest: Ok(latest) });
     assert_eq!(selected(&app), "c");
 }
 
@@ -187,7 +188,7 @@ fn another_day_is_loaded_and_today_moves_on_at_midnight() {
     assert_eq!(app.day.to_string(), "2026-03-03");
     assert_eq!(requests.try_iter().count(), 3);
     // The reply for the other day is not taken for this one.
-    app.on_reply(Reply { latest: Ok(snapshot()) });
+    app.on_reply(Reply { changed: None, latest: Ok(snapshot()) });
     assert!(app.day_rows().is_none());
     assert!(screen(&app, 80, 24).contains(&"Loading…".to_owned()));
 }
@@ -195,7 +196,7 @@ fn another_day_is_loaded_and_today_moves_on_at_midnight() {
 #[test]
 fn problems_with_the_server_are_shown() {
     let (mut app, _requests) = app();
-    app.on_reply(Reply { latest: Err(anyhow::anyhow!("no route")) });
+    app.on_reply(Reply { changed: None, latest: Err(anyhow::anyhow!("no route")) });
     let lines = screen(&app, 120, 20);
     assert!(lines[0].contains("Can't reach the server"));
     assert!(lines[3].contains("Task a"));
@@ -210,9 +211,186 @@ fn any_size_of_terminal_can_be_drawn_on() {
             for help in [false, true] {
                 app.help = help;
                 screen(&app, width, height);
+                press(&mut app, if help { "xa" } else { "a" });
+                screen(&app, width, height);
             }
         }
     }
+}
+
+fn enter(app: &mut App, code: KeyCode) {
+    app.on_key(KeyEvent::new(code, KeyModifiers::NONE));
+}
+
+fn control(app: &mut App, key: char) {
+    app.on_key(KeyEvent::new(KeyCode::Char(key), KeyModifiers::CONTROL));
+}
+
+/// The changes among the requests so far.
+fn changes(requests: &Receiver<Request>) -> Vec<Change> {
+    let change = |request| match request {
+        Request::Change(change, _) => Some(change),
+        Request::Load(_) => None,
+    };
+    requests.try_iter().filter_map(change).collect()
+}
+
+fn answer(app: &mut App, change: Change, result: anyhow::Result<()>, latest: Snapshot) {
+    app.on_reply(Reply { changed: Some((change, result)), latest: Ok(latest) });
+}
+
+#[test]
+fn moving_twice_quickly_moves_two_columns() {
+    let (mut app, requests) = app();
+    press(&mut app, "LL");
+    assert_eq!((selected(&app), app.cursor.column.as_str()), ("a", "done"));
+    let changes = changes(&requests);
+    let columns: Vec<_> = changes.iter().map(|c| match c { Change::Move { column, lane: None, .. } => column.as_deref(), _ => None }).collect();
+    assert_eq!(columns, [Some("doing"), Some("done")]);
+
+    // The board between the two moves isn't shown.
+    let mut changes = changes.into_iter();
+    answer(&mut app, changes.next().unwrap(), Ok(()), snapshot());
+    assert_eq!(app.cursor.column, "done");
+    press(&mut app, "q");
+    assert!(!app.is_over(), "not saved yet");
+    // A failure is shown instead of quitting, with the task back in its place.
+    answer(&mut app, changes.next().unwrap(), Err(Refusal::NoPlace.into()), snapshot());
+    assert!(!app.is_over());
+    assert_eq!(app.cursor.column, "todo");
+    assert!(screen(&app, 100, 20)[19].starts_with("Your last change wasn't saved. Its swimlane"));
+    press(&mut app, "q");
+    assert!(app.is_over());
+}
+
+#[test]
+fn a_task_is_added_where_the_cursor_is() {
+    let (mut app, requests) = app();
+    press(&mut app, "jjl");
+    press(&mut app, "a");
+    enter(&mut app, KeyCode::Enter);
+    assert!(screen(&app, 90, 24).iter().any(|line| line.contains("Give it a title.")));
+    // Keys that do something elsewhere are text here.
+    press(&mut app, "Buy q");
+    app.on_paste("uite\r\na lot");
+    for _ in 0..5 {
+        enter(&mut app, KeyCode::Tab);
+    }
+    press(&mut app, "2026-3-9 9:30");
+    enter(&mut app, KeyCode::Enter);
+    let mut sent = changes(&requests);
+    let Some(Change::Save { opened: None, edited }) = sent.pop() else { panic!("{sent:?}") };
+    assert_eq!((edited.title.as_str(), edited.context_id.as_str(), edited.status.as_str()), ("Buy quite a lot", "home", "doing"));
+    assert_eq!((edited.due_date.as_deref(), edited.due_time.as_deref()), (Some("2026-03-09"), Some("09:30")));
+
+    // The form is there until it is saved, and can be saved again if that fails.
+    let change = Change::Save { opened: None, edited: edited.clone() };
+    answer(&mut app, change.clone(), Err(anyhow::anyhow!("no route")), snapshot());
+    assert!(screen(&app, 90, 24).iter().any(|line| line.contains("no route")));
+    enter(&mut app, KeyCode::Enter);
+    assert!(matches!(&changes(&requests)[..], [Change::Save { edited: again, .. }] if again.id == edited.id));
+    let mut latest = snapshot();
+    change.apply(&mut latest.board).unwrap();
+    answer(&mut app, change, Ok(()), latest);
+    assert!(app.form.is_none());
+    assert_eq!(selected(&app), edited.id);
+}
+
+#[test]
+fn an_edit_that_clashes_can_be_saved_again() {
+    let (mut app, requests) = app();
+    press(&mut app, "e!");
+    enter(&mut app, KeyCode::Enter);
+    let mut latest = snapshot();
+    latest.board.tasks[0].title = "Theirs".into();
+    latest.board.tasks[0].description = "More".into();
+    let change = changes(&requests).remove(0);
+    let refusal = change.apply(&mut latest.board).unwrap_err();
+    answer(&mut app, change, Err(refusal.into()), latest.clone());
+    let shown = screen(&app, 90, 24);
+    assert!(shown.iter().any(|line| line.contains("Also changed elsewhere: title.")), "{shown:#?}");
+    assert!(shown.iter().any(|line| line.contains("Description  More")), "{shown:#?}");
+
+    enter(&mut app, KeyCode::Enter);
+    changes(&requests).remove(0).apply(&mut latest.board).unwrap();
+    let task = &latest.board.tasks[0];
+    assert_eq!((task.title.as_str(), task.description.as_str()), ("Task a!", "More"));
+}
+
+#[test]
+fn a_form_with_changes_isnt_closed_by_accident() {
+    let (mut app, requests) = app();
+    press(&mut app, "e");
+    enter(&mut app, KeyCode::Esc);
+    assert!(app.form.is_none());
+    press(&mut app, "ex");
+    enter(&mut app, KeyCode::Esc);
+    press(&mut app, "y");
+    enter(&mut app, KeyCode::Esc);
+    assert!(app.form.is_some());
+    enter(&mut app, KeyCode::Esc);
+    assert!(app.form.is_none());
+    assert!(changes(&requests).is_empty());
+}
+
+#[test]
+fn deleting_and_archiving_ask_first() {
+    let (mut app, requests) = app();
+    press(&mut app, "d");
+    assert!(screen(&app, 100, 20)[19].starts_with("Delete this task? y yes, any other key no: Task a"));
+    press(&mut app, "nxq");
+    assert!(changes(&requests).is_empty() && !app.is_over());
+    press(&mut app, "dyxy");
+    assert!(matches!(&changes(&requests)[..], [Change::Delete { task_id: a }, Change::Archive { task_id: b }] if a == "a" && b == "b"));
+    assert_eq!(selected(&app), "nothing");
+}
+
+#[test]
+fn a_task_goes_in_and_out_of_the_sprint() {
+    let (mut app, requests) = app();
+    press(&mut app, "ss");
+    let is_in: Vec<_> = changes(&requests).iter().map(|c| matches!(c, Change::Sprint { is_in: true, .. })).collect();
+    assert_eq!(is_in, [true, false]);
+}
+
+#[test]
+fn going_on_working_calls_off_quitting() {
+    let (mut app, requests) = app();
+    press(&mut app, "Lq");
+    assert!(screen(&app, 100, 20)[0].contains("Quitting once everything is saved"));
+    press(&mut app, "aNew");
+    answer(&mut app, changes(&requests).remove(0), Ok(()), snapshot());
+    assert!(!app.is_over() && app.form.is_some());
+}
+
+#[test]
+fn without_a_connection_the_board_shows_what_is_saved() {
+    let (mut app, requests) = app();
+    press(&mut app, "LjL");
+    let mut changes = changes(&requests).into_iter();
+    let offline = || Err(anyhow::anyhow!("no route"));
+    app.on_reply(Reply { changed: Some((changes.next().unwrap(), Ok(()))), latest: offline() });
+    app.on_reply(Reply { changed: Some((changes.next().unwrap(), Err(anyhow::anyhow!("no route")))), latest: offline() });
+    let columns: Vec<_> = app.board().unwrap().tasks.iter().map(|t| t.status.as_str()).collect();
+    assert_eq!(columns[..3], ["doing", "todo", "doing"]);
+}
+
+#[test]
+fn control_keys_in_the_form_lose_nothing_stored() {
+    let (mut app, requests) = app();
+    let mut latest = snapshot();
+    latest.board.tasks[0].description = "One\nTwo".into();
+    app.on_reply(Reply { changed: None, latest: Ok(latest) });
+    press(&mut app, "e");
+    enter(&mut app, KeyCode::Tab);
+    for key in ['u', 'z', 'z'] {
+        control(&mut app, key);
+    }
+    press(&mut app, "0");
+    control(&mut app, 'j');
+    control(&mut app, 's');
+    let [Change::Save { edited, .. }] = &changes(&requests)[..] else { panic!() };
+    assert_eq!(edited.description, "0\nOne\nTwo");
 }
 
 #[test]
@@ -233,7 +411,7 @@ fn odd_dates_can_be_shown() {
         task.due_date = Some(due.into());
         task.start_date = Some(due.into());
     }
-    app.on_reply(Reply { latest: Ok(latest) });
+    app.on_reply(Reply { changed: None, latest: Ok(latest) });
     screen(&app, 90, 24);
     press(&mut app, "2");
     screen(&app, 90, 24);
