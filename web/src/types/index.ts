@@ -755,14 +755,25 @@ part: DayPart, };
 export type Weekday = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
 
 /**
- * On which days a time block repeats. It keeps its local time when the clocks
- * change.
+ * On which days a time block repeats: on days of the week, or once a month. It
+ * keeps its local time when the clocks change.
  */
 export type Repeat = { 
 /**
- * The days of the week. In a request, no days mean that it doesn't repeat.
+ * The days of the week; none if it repeats each month. In a request, no days
+ * and no `monthDay` mean that it doesn't repeat.
  */
 days: Array<Weekday>, 
+/**
+ * With 2, it is on those days only every second week, counted from the week
+ * of the first entry. Weeks start on Monday. Left out if it is every week.
+ */
+weeks?: number, 
+/**
+ * The day of each month, from 1 to 31. In a month without that day, it is
+ * on the last one.
+ */
+monthDay?: number, 
 /**
  * The last day it can be on, as `YYYY-MM-DD`. Without it, it goes on.
  */

@@ -143,10 +143,27 @@ pub fn within(blocks: Vec<TimeBlock>, span: &Span) -> Vec<TimeBlock> {
 fn occurs_on(block: &TimeBlock, day: NaiveDate) -> bool {
     let Some(repeat) = &block.repeat else { return false };
     let text = day.to_string();
-    first_day(&block.time).is_ok_and(|first| first <= day)
-        && repeat.until.as_ref().is_none_or(|until| text <= *until)
-        && repeat.days.contains(&weekday(day))
+    first_day(&block.time).is_ok_and(|first| {
+        let weeks_later = (monday_of(day) - monday_of(first)).num_weeks();
+        first <= day && weeks_later % i64::from(repeat.weeks.unwrap_or(1).max(1)) == 0
+    }) && repeat.until.as_ref().is_none_or(|until| text <= *until)
+        && is_repeat_day(repeat, day)
         && !block.skipped.contains(&text)
+}
+
+/// Whether `day` is one of the days of the week or month, in any week.
+fn is_repeat_day(repeat: &Repeat, day: NaiveDate) -> bool {
+    match repeat.month_day {
+        Some(wanted) => {
+            let is_last = (day + Days::new(1)).day() == 1;
+            day.day() == u32::from(wanted) || (is_last && day.day() < u32::from(wanted))
+        }
+        None => repeat.days.contains(&weekday(day)),
+    }
+}
+
+fn monday_of(day: NaiveDate) -> NaiveDate {
+    day - Days::new(day.weekday().num_days_from_monday().into())
 }
 
 fn weekday(day: NaiveDate) -> Weekday {
@@ -200,13 +217,24 @@ fn parse_zone(name: &str) -> Result<Tz> {
 
 /// Checks the days on which a block repeats, and moves `time` to the first.
 fn first_time(time: BlockTime, repeat: Option<Repeat>) -> Result<(BlockTime, Option<Repeat>)> {
-    let Some(mut repeat) = repeat.filter(|r| !r.days.is_empty()) else {
+    let Some(mut repeat) = repeat.filter(|r| !r.days.is_empty() || r.month_day.is_some()) else {
         return Ok((time, None));
     };
     repeat.days.sort_unstable();
     repeat.days.dedup();
+    if repeat.month_day.is_some_and(|day| !(1..=31).contains(&day)) {
+        return invalid("The day of the month must be from 1 to 31.");
+    }
+    if repeat.month_day.is_some() && !(repeat.days.is_empty() && repeat.weeks.is_none()) {
+        return invalid("Choose either days of the week or a day of the month.");
+    }
+    if repeat.weeks.is_some_and(|weeks| !(1..=52).contains(&weeks)) {
+        return invalid("The number of weeks must be from 1 to 52.");
+    }
+    repeat.weeks = repeat.weeks.filter(|weeks| *weeks > 1);
     let from = first_day(&time)?;
-    let Some(first) = from.iter_days().take(7).find(|day| repeat.days.contains(&weekday(*day))) else {
+    // No month is longer.
+    let Some(first) = from.iter_days().take(31).find(|day| is_repeat_day(&repeat, *day)) else {
         return Ok((time, None));
     };
     if let Some(until) = &repeat.until
@@ -298,7 +326,9 @@ pub fn change(blocks: &mut Blocks, id: &str, selection: &Selection, changes: Blo
         if let (Some(repeat), Some((day, _))) = (&mut block.repeat, selected) {
             // Moving the Tuesdays to Wednesday; every day stays every day.
             let new_day = first_day(&time)?;
-            if repeat.days.len() < 7 && new_day != day {
+            if repeat.month_day.is_some() && new_day != day {
+                repeat.month_day = Some(new_day.day() as u8);
+            } else if repeat.days.len() < 7 && new_day != day {
                 let (old, new) = (weekday(day), weekday(new_day));
                 repeat.days.iter_mut().filter(|d| **d == old).for_each(|d| *d = new);
             }
@@ -377,8 +407,9 @@ fn take_out(block: &mut TimeBlock, day: NaiveDate, scope: RepeatScope, now: Date
 
 fn has_entries(block: &TimeBlock) -> bool {
     let Some(repeat) = &block.repeat else { return true };
-    // Every seven days have one that isn't skipped, unless its week has skips.
-    let limit = 7 * (block.skipped.len() + 1);
+    // Each stretch of this many days has an entry, unless it was skipped.
+    let stretch = if repeat.month_day.is_some() { 31 } else { 7 * usize::from(repeat.weeks.unwrap_or(1)) };
+    let limit = stretch * (block.skipped.len() + 1);
     let until = repeat.until.as_deref().map(parse_date);
     first_day(&block.time).is_ok_and(|first| {
         let in_time = |day: &NaiveDate| until.as_ref().is_none_or(|u| u.as_ref().is_ok_and(|u| day <= u));
