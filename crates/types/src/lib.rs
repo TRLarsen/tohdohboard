@@ -309,6 +309,8 @@ mod tests {
             declare::<SprintDecision>(&cfg),
             declare::<EndSprint>(&cfg),
             declare::<SettingsChanges>(&cfg),
+            declare::<CalendarEvent>(&cfg),
+            declare::<EventsData>(&cfg),
             declare::<DayPart>(&cfg),
             declare::<BlockTime>(&cfg),
             declare::<Weekday>(&cfg),

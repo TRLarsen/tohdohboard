@@ -160,6 +160,42 @@ same `id`. To change or delete entries, add `?date=2026-01-05&scope=one` or
 `scope=later` to the URL. `one` turns that entry into a block of its own; `later`
 leaves the entries before it as they were.
 
+## Google Calendar
+
+The server can show events from Google Calendar next to your planned time. It
+only reads them: it asks for no more than that, and never stores them on disk.
+
+It uses a service account, a robot account with its own key. You share your
+calendars with its address, so there is no sign-in that can expire.
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), create a
+   project and turn on the **Google Calendar API**.
+2. Under **IAM & Admin > Service Accounts**, create an account. It needs no
+   roles. Under **Keys**, add a JSON key. Some organizations don't allow keys.
+3. Move the downloaded file to the server, such as to
+   `~/.config/tohdohboard/google-key.json`, and run `chmod 600` on it. Anyone who
+   has the file can read the calendars, so keep it out of the repository.
+4. In the settings of each calendar in Google Calendar, share it with the
+   account's address (`...iam.gserviceaccount.com`) as **See all event details**.
+   Copy the **Calendar ID** from the same page.
+5. Add the key file and the ids to `config.toml`, and restart the server:
+
+   ```toml
+   [google]
+   key_file = "~/.config/tohdohboard/google-key.json"
+   calendars = ["you@example.com"]
+   ```
+
+`GET /api/events?start=&end=` returns `{ "connected", "events", "problems" }` for
+a period of at most 100 days. `problems` has messages for the user about calendars
+that couldn't be read. Events are read again after a minute, so a change in Google
+takes about that long to show. Cancelled events, declined invitations and working
+locations are left out. An event marked as private has no title unless the account
+may change events.
+
+There is no authentication, so everyone who can reach the server can read these
+events.
+
 ## Documentation
 
 The source is documented with Rustdoc, including private items. Build and open the docs with:

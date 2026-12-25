@@ -663,6 +663,59 @@ dayHours?: number,
 workColumn?: string, };
 
 /**
+ * An event read from a connected calendar. TohdohBoard never changes these.
+ */
+export type CalendarEvent = { 
+/**
+ * Identifier, unique together with `calendarId`.
+ */
+id: string, 
+/**
+ * Which calendar it is from.
+ */
+calendarId: string, 
+/**
+ * Shared by all repeats of a recurring event.
+ */
+seriesId?: string, 
+/**
+ * Title; empty if the event has none, or if the calendar shares only when
+ * its owner is busy.
+ */
+title: string, 
+/**
+ * Whether it takes whole days. Then `start` and `end` are dates.
+ */
+allDay: boolean, 
+/**
+ * When it starts: RFC 3339 with an offset, or `YYYY-MM-DD`.
+ */
+start: string, 
+/**
+ * When it is over, in the same form. The last day of an all-day event is
+ * the day before.
+ */
+end: string, };
+
+/**
+ * Reply to `GET /api/events`.
+ */
+export type EventsData = { 
+/**
+ * Whether a calendar is set up in the server's configuration.
+ */
+connected: boolean, 
+/**
+ * The events in the period, earliest first.
+ */
+events: Array<CalendarEvent>, 
+/**
+ * Messages for the user about calendars that couldn't be read. Their
+ * events are missing or out of date.
+ */
+problems: Array<string>, };
+
+/**
  * A part of a day, for plans without a fixed time.
  */
 export type DayPart = "any" | "morning" | "afternoon" | "evening";
