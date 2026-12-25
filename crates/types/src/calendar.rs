@@ -1,7 +1,46 @@
-//! Time blocks, as exchanged by `/api/blocks`, and worked time, by `/api/worked`.
+//! Calendar events, as exchanged by `/api/events`, time blocks, by `/api/blocks`,
+//! and worked time, by `/api/worked`.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+
+/// An event read from a connected calendar. TohdohBoard never changes these.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct CalendarEvent {
+    /// Identifier, unique together with `calendarId`.
+    pub id: String,
+    /// Which calendar it is from.
+    pub calendar_id: String,
+    /// Shared by all repeats of a recurring event.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub series_id: Option<String>,
+    /// Title; empty if the event has none, or if the calendar shares only when
+    /// its owner is busy.
+    pub title: String,
+    /// Whether it takes whole days. Then `start` and `end` are dates.
+    pub all_day: bool,
+    /// When it starts: RFC 3339 with an offset, or `YYYY-MM-DD`.
+    pub start: String,
+    /// When it is over, in the same form. The last day of an all-day event is
+    /// the day before.
+    pub end: String,
+}
+
+/// Reply to `GET /api/events`.
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct EventsData {
+    /// Whether a calendar is set up in the server's configuration.
+    pub connected: bool,
+    /// The events in the period, one calendar after the other, each earliest first.
+    pub events: Vec<CalendarEvent>,
+    /// Messages for the user about calendars that couldn't be read. Their
+    /// events are missing or out of date.
+    pub problems: Vec<String>,
+}
 
 /// A part of a day, for plans without a fixed time.
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]

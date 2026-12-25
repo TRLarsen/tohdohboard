@@ -28,6 +28,8 @@
 //!   `POST /api/blocks`, `PATCH` and `DELETE /api/blocks/{id}` change them.
 //! * `GET /api/worked?start=&end=` returns when tasks were being worked on;
 //!   `POST /api/worked`, `PATCH` and `DELETE /api/worked/{id}` correct that.
+//! * `GET /api/events?start=&end=` returns the events of a period from the
+//!   configured Google calendars. They are read-only and never stored.
 //!
 //! There is no authentication, and CORS allows any origin, so run it only on a
 //! trusted network such as a tailnet.
@@ -39,6 +41,8 @@
 //! * [`archive`]: pure archive and sweep logic.
 //! * [`planning`]: the rules for goals and sprints.
 //! * [`blocks`]: the rules for time blocks.
+//! * [`calendar`]: events from outside calendars, whatever their source.
+//! * [`google`]: reading Google Calendar.
 //! * [`moves`]: the history of task moves.
 //! * [`work`]: the rules for worked time.
 //! * [`version`]: board versions, to detect conflicting saves.
@@ -49,7 +53,9 @@
 
 pub mod archive;
 pub mod blocks;
+pub mod calendar;
 pub mod config;
+pub mod google;
 pub mod moves;
 pub mod planning;
 pub mod routes;
@@ -69,12 +75,15 @@ pub struct AppState {
     pub config: Arc<Config>,
     /// Per-board locks and handles.
     pub boards: Arc<store::Boards>,
+    /// The connected calendars.
+    pub calendar: Arc<calendar::Calendar>,
 }
 
 impl AppState {
     /// Creates the state for a configuration.
     pub fn new(config: Config) -> Self {
         Self {
+            calendar: Arc::new(calendar::Calendar::new(config.google.as_ref())),
             config: Arc::new(config),
             boards: Arc::default(),
         }
