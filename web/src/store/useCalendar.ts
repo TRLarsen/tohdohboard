@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { BlockChanges, EventsData, NewBlock, NewWork, RepeatScope, TimeBlock, WorkChanges, WorkSession } from '@/types';
+import type { BlockChanges, CalendarEvent, EventsData, NewBlock, NewWork, RepeatScope, TimeBlock, WorkChanges, WorkSession } from '@/types';
 import { dayOf, entryKey, toRfc3339 } from '@/lib/calendar';
 import { blocksApi } from '@/lib/storage/blocksApi';
 import { RefusedError } from '@/lib/storage/request';
@@ -48,6 +48,8 @@ interface CalendarState {
   addWork: (work: NewWork) => Promise<boolean>;
   changeWork: (id: string, changes: WorkChanges) => Promise<boolean>;
   removeWork: (id: string) => Promise<boolean>;
+  /** Sets which swimlanes the events with this title in this calendar focus. Shown when saved. */
+  setEventLanes: (event: CalendarEvent, contextIds: string[]) => Promise<boolean>;
 }
 
 export const useCalendar = create<CalendarState>((set, get) => {
@@ -158,5 +160,13 @@ export const useCalendar = create<CalendarState>((set, get) => {
     }),
     changeWork: (id, changes) => save(get().blocks, () => blocksApi.changeWork(id, changes)),
     removeWork: id => save(get().blocks, () => blocksApi.deleteWork(id)),
+    setEventLanes: async ({ calendarId, title }, contextIds) => {
+      const saved = await save(get().blocks, async () => {
+        await useStore.getState().flushInOrder();
+        await blocksApi.setEventLanes({ calendarId, title, contextIds });
+      });
+      get().loadEvents();
+      return saved;
+    },
   };
 });

@@ -5,6 +5,7 @@ import type { BlockTime, DayPart, RepeatScope, Task, TimeBlock, Weekday } from '
 import { dateText, dayPartNames, dayPartOrder, looseTime, localDate, timeOnDay, timeText, weekdayName, weekdayOf, weekdays } from '@/lib/calendar';
 import { useCalendar } from '@/store/useCalendar';
 import { useStore } from '@/store/useStore';
+import { Choices } from './Choices';
 import { Field, inputClass, Modal, primaryButtonClass, secondaryButtonClass } from './Modal';
 
 interface BlockModalProps {
@@ -194,34 +195,6 @@ export const BlockModal: React.FC<BlockModalProps> = ({ block, suggested, taskId
     </Modal>
   );
 };
-
-/** Buttons of which any number can be on. */
-function Choices<Id extends string>({ label, options, chosen, onChange }: {
-  label: string;
-  options: { id: Id; name: string; fullName?: string }[];
-  chosen: Id[];
-  onChange: (chosen: Id[]) => void;
-}) {
-  return (
-    <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">
-      {options.map(({ id, name, fullName }) => {
-        const on = chosen.includes(id);
-        return (
-          <button
-            key={id}
-            type="button"
-            aria-pressed={on}
-            aria-label={fullName}
-            onClick={() => onChange(on ? chosen.filter(c => c !== id) : [...chosen, id])}
-            className={`max-w-full truncate px-2.5 py-1.5 text-sm rounded-md border transition-colors ${on ? 'bg-blue-600 border-blue-600 text-white' : 'bg-neutral-800 border-neutral-700 text-neutral-400 hover:text-neutral-200'}`}
-          >
-            {name}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
 
 /** Asks which entries of a repeating block a change is for. */
 const ScopeChoice: React.FC<{ scope: RepeatScope; onChange: (scope: RepeatScope) => void }> = ({ scope, onChange }) => (

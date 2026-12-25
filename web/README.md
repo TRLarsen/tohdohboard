@@ -14,6 +14,7 @@ Click the arrow next to a swimlane's name to collapse it. Collapsed swimlanes ar
 While something in the calendar runs, the board shows what it is about: its swimlanes are unfolded and the others folded, and goals without unfinished tasks in them are faded.
 
 - An entry for a task focuses the swimlane of the task. For another entry, such as "Work", choose the swimlanes in its dialog. Without any, it focuses nothing.
+- An event from Google Calendar can focus swimlanes too: click it in the calendar and choose them. That counts for every event with the same name in that calendar, and is stored by TohdohBoard only.
 - If several entries run at once, the swimlanes of all of them are in focus. Entries without a set time and events that take whole days don't count.
 - A line above the board says what runs and until when. Clear **Focus on …** there to see everything as usual; this device remembers that until you turn it on again.
 - You can still fold and unfold swimlanes meanwhile. When the focus changes or ends, they go back to how they were.
