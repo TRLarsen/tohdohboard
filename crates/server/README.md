@@ -202,6 +202,12 @@ takes about that long to show. Cancelled events, declined invitations and workin
 locations are left out. An event marked as private has no title unless the account
 may change events.
 
+An event can focus swimlanes like a time block does (see [Focus](#focus)). Send
+`PUT /api/events/lanes` with `{ "calendarId", "title", "contextIds" }`. It counts
+for all events with that title in that calendar, whether they repeat or not, and
+is stored in `blocks.json`; an empty list removes it. `GET /api/events` returns
+the swimlanes of an event as its `contextIds`. All-day events never focus anything.
+
 There is no authentication, so everyone who can reach the server can read these
 events.
 

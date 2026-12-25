@@ -280,5 +280,6 @@ fn to_event(item: Item, calendar_id: &str) -> Option<CalendarEvent> {
         all_day,
         start,
         end,
+        context_ids: Vec::new(),
     })
 }

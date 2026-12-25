@@ -31,6 +31,7 @@
 //!   `POST /api/worked`, `PATCH` and `DELETE /api/worked/{id}` correct that.
 //! * `GET /api/events?start=&end=` returns the events of a period from the
 //!   configured Google calendars. They are read-only and never stored.
+//!   `PUT /api/events/lanes` sets which swimlanes they focus.
 //!
 //! There is no authentication, and CORS allows any origin, so run it only on a
 //! trusted network such as a tailnet.
@@ -42,7 +43,7 @@
 //! * [`archive`]: pure archive and sweep logic.
 //! * [`planning`]: the rules for goals and sprints.
 //! * [`blocks`]: the rules for time blocks.
-//! * [`focus`]: which swimlanes the time blocks put in focus.
+//! * [`focus`]: which swimlanes time blocks and events put in focus.
 //! * [`calendar`]: events from outside calendars, whatever their source.
 //! * [`google`]: reading Google Calendar.
 //! * [`moves`]: the history of task moves.

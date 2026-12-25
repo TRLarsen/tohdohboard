@@ -320,6 +320,7 @@ mod tests {
             declare::<BlocksData>(&cfg),
             declare::<FocusReason>(&cfg),
             declare::<FocusData>(&cfg),
+            declare::<EventLanes>(&cfg),
             declare::<NewBlock>(&cfg),
             declare::<BlockChanges>(&cfg),
             declare::<WorkPart>(&cfg),

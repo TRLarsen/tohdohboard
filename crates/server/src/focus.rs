@@ -1,12 +1,13 @@
-//! Focus: which swimlanes the time blocks say to concentrate on. Like
-//! [`blocks`](crate::blocks), without I/O.
+//! Focus: which swimlanes the time blocks and the events of outside calendars say
+//! to concentrate on. Like [`blocks`](crate::blocks), without I/O.
 
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Duration, NaiveTime, Utc};
 use serde_json::Value;
-use tohdohboard_types::{BlockTime, FocusData, FocusReason, TimeBlock};
+use tohdohboard_types::{BlockTime, CalendarEvent, EventLanes, FocusData, FocusReason, TimeBlock};
 
 use crate::archive::task_id;
-use crate::blocks::{Span, parse_time, within};
+use crate::blocks::{Blocks, Span, check_lanes, parse_time, within};
+use crate::planning::Refusal;
 
 /// The ids of the swimlanes on `board`, in their order.
 pub(crate) fn lane_ids(board: &Value) -> Vec<&str> {
@@ -18,13 +19,50 @@ pub(crate) fn lane_ids(board: &Value) -> Vec<&str> {
     lanes.into_iter().filter_map(|lane| lane.get("id")?.as_str()).collect()
 }
 
-/// What `blocks` put in focus at `now`. Blocks whose task or swimlanes are no
-/// longer on `board` don't count.
-pub fn at(blocks: Vec<TimeBlock>, board: &Value, now: DateTime<Utc>) -> FocusData {
+/// Sets which swimlanes the events with a title focus.
+///
+/// # Errors
+///
+/// Refuses swimlanes that aren't on `board`, and events without a title, which
+/// can't be told apart.
+pub fn set_event_lanes(blocks: &mut Blocks, new: EventLanes, board: &Value) -> Result<(), Refusal> {
+    if new.title.trim().is_empty() {
+        return Err(Refusal::Invalid("An event without a title can't focus swimlanes.".into()));
+    }
+    let context_ids = check_lanes(new.context_ids, board)?;
+    blocks.event_lanes.retain(|rule| !is_for(rule, &new.calendar_id, &new.title));
+    if !context_ids.is_empty() {
+        blocks.event_lanes.push(EventLanes { context_ids, title: new.title.trim().to_owned(), ..new });
+    }
+    Ok(())
+}
+
+/// Fills in the swimlanes that `events` focus.
+pub fn add_lanes(events: &mut [CalendarEvent], rules: &[EventLanes]) {
+    for event in events {
+        if let Some(rule) = rules.iter().find(|rule| is_for(rule, &event.calendar_id, &event.title)) {
+            event.context_ids = rule.context_ids.clone();
+        }
+    }
+}
+
+fn is_for(rule: &EventLanes, calendar_id: &str, title: &str) -> bool {
+    rule.calendar_id == calendar_id && rule.title.trim().to_lowercase() == title.trim().to_lowercase()
+}
+
+/// The UTC day of `now`. Events are remembered by period, so asking for the
+/// same one all day avoids reading them for every request.
+pub fn day_around(now: DateTime<Utc>) -> Span {
+    let start = now.date_naive().and_time(NaiveTime::MIN).and_utc();
+    Span { start: start.into(), end: (start + Duration::days(1)).into() }
+}
+
+/// What `blocks` and `events` put in focus at `now`. Those whose task or
+/// swimlanes are no longer on `board` don't count, nor do all-day events.
+pub fn at(blocks: Vec<TimeBlock>, events: Vec<CalendarEvent>, board: &Value, now: DateTime<Utc>) -> FocusData {
     let lanes = lane_ids(board);
     let span = Span { start: now.into(), end: (now + Duration::seconds(1)).into() };
-    let mut wanted: Vec<String> = Vec::new();
-    let mut reasons = Vec::new();
+    let mut running: Vec<(String, String, Vec<String>)> = Vec::new();
     for block in within(blocks, &span) {
         let BlockTime::Fixed { end, .. } = block.time else { continue };
         let (title, ids) = match &block.task_id {
@@ -36,7 +74,22 @@ pub fn at(blocks: Vec<TimeBlock>, board: &Value, now: DateTime<Utc>) -> FocusDat
             }
             None => (block.title, block.context_ids),
         };
-        let ids: Vec<String> = ids.into_iter().filter(|id| lanes.contains(&id.as_str())).collect();
+        running.push((title, end, ids));
+    }
+    for event in events {
+        let runs = |start, end| start <= now && now < end;
+        if !event.all_day
+            && let (Ok(start), Ok(end)) = (parse_time(&event.start), parse_time(&event.end))
+            && runs(start, end)
+        {
+            running.push((event.title, event.end, event.context_ids));
+        }
+    }
+
+    let mut wanted: Vec<String> = Vec::new();
+    let mut reasons = Vec::new();
+    for (title, end, mut ids) in running {
+        ids.retain(|id| lanes.contains(&id.as_str()));
         if !ids.is_empty() {
             wanted.extend(ids);
             reasons.push(FocusReason { title, end });
@@ -66,7 +119,7 @@ mod tests {
             "contexts": [{ "id": "home", "position": 1 }, { "id": "work", "position": 0 }, { "id": "school", "position": 2 }],
             "tasks": [{ "id": "a", "title": "Essay", "contextId": "school" }, { "id": "lost", "title": "Lost", "contextId": "gone" }],
         });
-        let data = at(blocks.to_vec(), &board, now.parse().unwrap());
+        let data = at(blocks.to_vec(), Vec::new(), &board, now.parse().unwrap());
         (data.context_ids, data.reasons.into_iter().map(|r| r.title).collect())
     }
 
@@ -110,5 +163,46 @@ mod tests {
         ] {
             assert_eq!(!focus(&blocks, now).0.is_empty(), runs, "{now}");
         }
+    }
+
+    #[test]
+    fn events_count_by_their_calendar_and_title() {
+        let board = json!({ "contexts": [{ "id": "work" }, { "id": "home" }] });
+        let rule = |title: &str, lanes: &[&str]| {
+            EventLanes { calendar_id: "me".into(), title: title.into(), context_ids: lanes.iter().map(|&s| s.into()).collect() }
+        };
+        let mut stored = Blocks::default();
+        set_event_lanes(&mut stored, rule("work ", &["work"]), &board).unwrap();
+        set_event_lanes(&mut stored, rule("Work", &["home"]), &board).unwrap();
+        assert_eq!(stored.event_lanes, [rule("Work", &["home"])]);
+        assert!(set_event_lanes(&mut stored, rule(" ", &["home"]), &board).is_err());
+        assert!(set_event_lanes(&mut stored, rule("Work", &["gone"]), &board).is_err());
+
+        let event = |calendar: &str, title: &str, all_day: bool, start: &str, end: &str| CalendarEvent {
+            id: "e".into(), calendar_id: calendar.into(), series_id: None, title: title.into(),
+            all_day, start: start.into(), end: end.into(), context_ids: Vec::new(),
+        };
+        let (start, end) = ("2026-01-05T09:00:00-07:00", "2026-01-05T17:00:00-07:00");
+        let mut events = vec![
+            event("me", "WORK", false, start, end),
+            event("me", "Work", true, "2026-01-05", "2026-01-06"),
+            event("me", "Lunch", false, start, end),
+            event("someone else", "Work", false, start, end),
+        ];
+        add_lanes(&mut events, &stored.event_lanes);
+        let focus = |now: &str| at(Vec::new(), events.clone(), &board, now.parse().unwrap());
+        let found = focus("2026-01-05T16:00:00Z");
+        assert_eq!((found.context_ids, found.reasons.len()), (vec!["home".to_owned()], 1));
+        assert!(focus("2026-01-05T15:59:59Z").reasons.is_empty() && focus("2026-01-06T00:00:00Z").reasons.is_empty());
+
+        set_event_lanes(&mut stored, rule("Work", &[]), &board).unwrap();
+        assert!(stored.event_lanes.is_empty());
+    }
+
+    #[test]
+    fn events_are_asked_for_by_whole_days() {
+        let day = |now: &str| day_around(now.parse().unwrap());
+        assert_eq!(day("2026-01-05T00:00:00Z"), day("2026-01-05T23:59:59Z"));
+        assert_ne!(day("2026-01-05T00:00:00Z"), day("2026-01-06T00:00:00Z"));
     }
 }

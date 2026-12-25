@@ -27,6 +27,25 @@ pub struct CalendarEvent {
     /// When it is over, in the same form. The last day of an all-day event is
     /// the day before.
     pub end: String,
+    /// The swimlanes to focus while it runs, as set by `PUT /api/events/lanes`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(optional, as = "Option<Vec<String>>"))]
+    pub context_ids: Vec<String>,
+}
+
+/// Body of `PUT /api/events/lanes`: the swimlanes to focus while events with
+/// this title run, such as each "Work" in a calendar.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct EventLanes {
+    /// The `calendarId` of the events.
+    pub calendar_id: String,
+    /// The title of the events. Capital letters don't matter.
+    pub title: String,
+    /// Ids of the swimlanes. They have to be on the board. None means that the
+    /// events don't focus anything.
+    pub context_ids: Vec<String>,
 }
 
 /// Reply to `GET /api/events`.

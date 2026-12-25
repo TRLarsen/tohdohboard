@@ -162,3 +162,28 @@ async fn without_configuration_nothing_is_connected() {
     let data = TestApp::new("").get(WEEK).await.json();
     assert_eq!(data, json!({ "connected": false, "events": [], "problems": [] }));
 }
+
+#[tokio::test]
+async fn events_get_their_swimlanes() {
+    let (t, fake) = start(&["me@example.com"]).await;
+    t.send("PUT", "/api/data", &[], Some(json!({ "tasks": [], "contexts": [{ "id": "research" }] }))).await;
+    // Without swimlanes to focus, there is no need to ask Google.
+    assert_eq!(t.get("/api/focus").await.json(), json!({ "contextIds": [], "reasons": [] }));
+    assert_eq!(fake.requests.lock().unwrap().len(), 0);
+
+    let lanes = |ids: Value| json!({ "calendarId": "me@example.com", "title": "work", "contextIds": ids });
+    let put = async |body: Value| t.send("PUT", "/api/events/lanes", &[], Some(body)).await.status;
+    assert_eq!(put(lanes(json!(["gone"]))).await, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(put(lanes(json!(["research"]))).await, StatusCode::NO_CONTENT);
+    let events = t.get(WEEK).await.json()["events"].clone();
+    assert_eq!((&events[0]["contextIds"], &events[1]["contextIds"]), (&json!(["research"]), &Value::Null));
+
+    // The imitation's events are in the past, but now it is asked, and only once.
+    t.get("/api/focus").await;
+    let requests = fake.requests.lock().unwrap().len();
+    assert_eq!(t.get("/api/focus").await.status, StatusCode::OK);
+    assert_eq!(fake.requests.lock().unwrap().len(), requests);
+
+    assert_eq!(put(lanes(json!([]))).await, StatusCode::NO_CONTENT);
+    assert_eq!(t.get(WEEK).await.json()["events"][0]["contextIds"], Value::Null);
+}

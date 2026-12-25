@@ -7,7 +7,7 @@ use chrono::{DateTime, Datelike, Days, Duration, FixedOffset, NaiveDate, Seconds
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use tohdohboard_types::{BlockChanges, BlockTime, NewBlock, Repeat, RepeatScope, TimeBlock, Weekday};
+use tohdohboard_types::{BlockChanges, BlockTime, EventLanes, NewBlock, Repeat, RepeatScope, TimeBlock, Weekday};
 
 use crate::archive::{task_id, timestamp};
 use crate::focus::lane_ids;
@@ -25,6 +25,9 @@ pub struct Blocks {
     /// All time blocks, in the order they were created.
     #[serde(default)]
     pub blocks: Vec<TimeBlock>,
+    /// Which swimlanes the events of outside calendars focus.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub event_lanes: Vec<EventLanes>,
     /// Fields this version does not know about, kept verbatim.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -35,6 +38,7 @@ impl Default for Blocks {
         Self {
             format_version: FORMAT_VERSION,
             blocks: Vec::new(),
+            event_lanes: Vec::new(),
             extra: Map::new(),
         }
     }
@@ -379,7 +383,7 @@ fn check_title(title: &str) -> Result<String> {
 }
 
 /// Checks that these swimlanes are on the board, and removes repeated ones.
-fn check_lanes(mut ids: Vec<String>, board: &Value) -> Result<Vec<String>> {
+pub(crate) fn check_lanes(mut ids: Vec<String>, board: &Value) -> Result<Vec<String>> {
     let mut seen = HashSet::new();
     ids.retain(|id| seen.insert(id.clone()));
     let on_board = lane_ids(board);

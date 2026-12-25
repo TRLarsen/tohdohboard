@@ -695,7 +695,11 @@ start: string,
  * When it is over, in the same form. The last day of an all-day event is
  * the day before.
  */
-end: string, };
+end: string, 
+/**
+ * The swimlanes to focus while it runs, as set by `PUT /api/events/lanes`.
+ */
+contextIds?: Array<string>, };
 
 /**
  * Reply to `GET /api/events`.
@@ -856,6 +860,25 @@ contextIds: Array<string>,
  * Why they are in focus, first the one that is over first.
  */
 reasons: Array<FocusReason>, };
+
+/**
+ * Body of `PUT /api/events/lanes`: the swimlanes to focus while events with
+ * this title run, such as each "Work" in a calendar.
+ */
+export type EventLanes = { 
+/**
+ * The `calendarId` of the events.
+ */
+calendarId: string, 
+/**
+ * The title of the events. Capital letters don't matter.
+ */
+title: string, 
+/**
+ * Ids of the swimlanes. They have to be on the board. None means that the
+ * events don't focus anything.
+ */
+contextIds: Array<string>, };
 
 /**
  * Body of `POST /api/blocks`. Needs a `taskId` or a `title`.

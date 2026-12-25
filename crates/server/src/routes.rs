@@ -5,12 +5,12 @@ use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{any, delete, get, patch, post};
+use axum::routing::{any, delete, get, patch, post, put};
 use axum::{Json, Router};
 use chrono::Utc;
 use serde_json::{Value, json};
 use tohdohboard_types::{
-    ArchivedCount, BlockChanges, BlocksData, EndSprint, EventsData, FocusData, GoalChanges, NewBlock,
+    ArchivedCount, BlockChanges, BlocksData, EndSprint, EventLanes, EventsData, FocusData, GoalChanges, NewBlock,
     NewProgress, NewSprint, NewWork, PlanningData, RestoredCount, SettingsChanges, SprintChanges,
     TaskIds, TimeBlock, WorkChanges, WorkedData,
 };
@@ -63,6 +63,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/worked", get(get_worked).post(post_worked))
         .route("/api/worked/:id", patch(patch_worked).delete(delete_worked))
         .route("/api/events", get(get_events))
+        .route("/api/events/lanes", put(put_event_lanes))
         // Keeps mistyped API paths from being answered by the web app.
         .route("/api/*path", any(|| async { StatusCode::NOT_FOUND }))
         .layer(cors)
@@ -466,9 +467,14 @@ async fn get_blocks(
 }
 
 /// `GET /api/focus`: the swimlanes that are planned for now.
-async fn get_focus(board: Board) -> Result<Json<FocusData>, AppError> {
+async fn get_focus(State(state): State<AppState>, board: Board) -> Result<Json<FocusData>, AppError> {
     let (stored, doc) = board.with_files(|files| Ok((files.read_blocks()?, files.read_board()?))).await?;
-    Ok(Json(focus::at(stored.blocks, &doc, Utc::now())))
+    let mut events = Vec::new();
+    if !stored.event_lanes.is_empty() {
+        events = state.calendar.events(&focus::day_around(Utc::now())).await.events;
+        focus::add_lanes(&mut events, &stored.event_lanes);
+    }
+    Ok(Json(focus::at(stored.blocks, events, &doc, Utc::now())))
 }
 
 /// `GET /api/worked?start=&end=`: when tasks were worked on.
@@ -534,9 +540,27 @@ fn recorded_work(files: &BoardFiles) -> anyhow::Result<Vec<Stay>> {
 /// calendars. Calendars that can't be read are reported in the reply.
 async fn get_events(
     State(state): State<AppState>,
+    board: Board,
     Query(period): Query<Period>,
 ) -> Result<Json<EventsData>, AppError> {
-    Ok(Json(state.calendar.events(&period.parse()?).await))
+    let period = period.parse()?;
+    let rules = board.with_files(|files| files.read_blocks()).await?.event_lanes;
+    let mut data = state.calendar.events(&period).await;
+    focus::add_lanes(&mut data.events, &rules);
+    Ok(Json(data))
+}
+
+/// `PUT /api/events/lanes`: sets which swimlanes events with a title focus. This
+/// is stored here; the calendar itself doesn't change.
+async fn put_event_lanes(board: Board, Json(body): Json<EventLanes>) -> Result<StatusCode, AppError> {
+    board
+        .with_files(move |files| {
+            let mut stored = files.read_blocks()?;
+            focus::set_event_lanes(&mut stored, body, &files.read_board()?)?;
+            files.write_blocks(&stored)
+        })
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// `POST /api/blocks`: sets time aside. Answers with the new block.
