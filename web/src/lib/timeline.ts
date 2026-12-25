@@ -73,7 +73,7 @@ export function step(view: View, anchor: Date, direction: 1 | -1, sprint?: Sprin
 }
 
 /** The scale for `days`, with the hours from 8 to 20 and any others in which something starts or ends. */
-export function scaleFor(days: Date[], blocks: TimeBlock[], sessions: WorkSession[], also: Date[] = []): Scale {
+export function scaleFor(days: Date[], blocks: TimeBlock[], sessions: { start: string; end?: string }[], also: Date[] = []): Scale {
   const end = midnight(days[days.length - 1], 1);
   const times = [
     // "Sleep" would stretch the scale without telling anything.

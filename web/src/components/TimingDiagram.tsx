@@ -2,9 +2,9 @@
 
 import React, { useEffect, useState, type RefObject } from 'react';
 import { ChevronDown, ChevronRight, Pencil } from 'lucide-react';
-import type { BlockTime, Context, GoalStatus, Task, TimeBlock, WorkSession } from '@/types';
+import type { BlockTime, CalendarEvent, Context, GoalStatus, Task, TimeBlock, WorkSession } from '@/types';
 import { formatDueDate } from '@/lib/board';
-import { dateText, dayPartNames, entryKey, hoursText, localDate, plannedHours } from '@/lib/calendar';
+import { dateText, dayPartNames, entryKey, eventSpan, eventTitle, eventWords, hoursText, localDate, plannedHours } from '@/lib/calendar';
 import { deadlineOf, countedMinutes, drawnSpan, dueText, durationText, isSplit, levels, minutesOver, position, snapFor, startOf, workedParts, type Row, type Scale } from '@/lib/timeline';
 import type { Drag } from './useTimeDrag';
 
@@ -15,6 +15,9 @@ interface TimingDiagramProps {
   rows: Row[];
   /** Entries that aren't tasks. */
   others: TimeBlock[];
+  /** Events from Google Calendar. */
+  events: CalendarEvent[];
+  onOpenEvent: (event: CalendarEvent) => void;
   /** All blocks, for the hours planned per day. */
   blocks: TimeBlock[];
   dayHours?: number;
@@ -38,6 +41,7 @@ interface TimingDiagramProps {
 }
 
 const isSaved = (block: TimeBlock) => !block.id.startsWith('unsaved-');
+const eventKey = (event: CalendarEvent) => `${event.calendarId} ${event.id}`;
 const percent = (part: number) => `${part * 100}%`;
 
 const clock = (d: Date) => d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -62,7 +66,7 @@ const Span: React.FC<{ scale: Scale; from: Date; to: Date; className: string; st
 };
 
 export const TimingDiagram: React.FC<TimingDiagramProps> = props => {
-  const { scale, detailed, rows, others, blocks, dayHours, contexts, goals, now, openLanes, currentLane, onToggleLane, axisRef, preview, onDrag, onOpenBlock, onClickTime } = props;
+  const { scale, detailed, rows, others, events, onOpenEvent, blocks, dayHours, contexts, goals, now, openLanes, currentLane, onToggleLane, axisRef, preview, onDrag, onOpenBlock, onClickTime } = props;
   const [width, setWidth] = useState(0);
   useEffect(() => {
     if (!axisRef.current) return;
@@ -95,6 +99,9 @@ export const TimingDiagram: React.FC<TimingDiagramProps> = props => {
 
   const spans = others.map(b => drawnSpan(b.time));
   const levelOf = levels(spans);
+  // An event without a length would be invisible.
+  const eventSpans = events.map(eventSpan).map(([start, end]): [Date, Date] => [start, end > start ? end : new Date(start.getTime() + 15 * 60_000)]);
+  const eventLevels = levels(eventSpans);
   const draggedKey = preview && 'block' in preview.drag ? entryKey(preview.drag.block) : null;
 
   const previewLabel = preview && (
@@ -112,6 +119,9 @@ export const TimingDiagram: React.FC<TimingDiagramProps> = props => {
         <div className="absolute inset-x-0 top-14 bottom-0">
           {!isLong && others.map((block, i) => (
             <Span key={entryKey(block)} scale={scale} from={spans[i][0]} to={spans[i][1]} className="inset-y-0 bg-neutral-500/15 border-x border-neutral-600/50" />
+          ))}
+          {detailed && events.map((event, i) => !event.allDay && (
+            <Span key={eventKey(event)} scale={scale} from={eventSpans[i][0]} to={eventSpans[i][1]} className="inset-y-0 bg-violet-500/10 border-x border-violet-400/30" />
           ))}
           {scale.days.map((day, i) => (
             <React.Fragment key={i}>
@@ -170,6 +180,27 @@ export const TimingDiagram: React.FC<TimingDiagramProps> = props => {
       </div>
 
       <div className="relative">
+        {events.length > 0 && (
+          <div className={labelled}>
+            <h3 className="self-center text-xs text-neutral-500">Google Calendar</h3>
+            <Track onDrag={onDrag} onClickTime={onClickTime} height={(Math.max(...eventLevels) + 1) * 26 + 6}>
+              {events.map((event, i) => (
+                <Span key={eventKey(event)} scale={scale} from={eventSpans[i][0]} to={eventSpans[i][1]} className="min-w-2" style={{ top: eventLevels[i] * 26 + 3 }}>
+                  <button
+                    // Capturing keeps an attempt to drag it from ending as a click on the free time below.
+                    onPointerDown={e => { e.stopPropagation(); e.currentTarget.setPointerCapture(e.pointerId); }}
+                    onClick={e => { e.stopPropagation(); onOpenEvent(event); }}
+                    aria-label={`${eventTitle(event)}, ${eventWords(event)}, from Google Calendar`}
+                    title={`${eventTitle(event)}, ${eventWords(event)}`}
+                    className="block w-full h-6 px-1 truncate text-xs text-violet-200 bg-violet-900/60 hover:bg-violet-800 rounded cursor-pointer"
+                  >
+                    {width * (position(scale, eventSpans[i][1]) - position(scale, eventSpans[i][0])) >= 30 && eventTitle(event)}
+                  </button>
+                </Span>
+              ))}
+            </Track>
+          </div>
+        )}
         {others.length > 0 && (
           <div className={labelled}>
             <h3 className="self-center text-xs text-neutral-500">Other plans</h3>

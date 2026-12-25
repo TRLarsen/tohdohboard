@@ -2,15 +2,16 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Plus, SlidersHorizontal } from 'lucide-react';
-import type { BlockTime, Task, TimeBlock, WorkSession } from '@/types';
+import type { BlockTime, CalendarEvent, Task, TimeBlock, WorkSession } from '@/types';
 import { doneColumnId, withFields } from '@/lib/board';
-import { dayOf, entryKey, plannedHours, timeText } from '@/lib/calendar';
+import { dayOf, entryKey, eventSpan, plannedHours, stretchesHours, timeText } from '@/lib/calendar';
 import { currentTask, daysOf, deadlineOf, draggedTime, drawnSpan, isDetailed, rowsFor, scaleFor, snapFor, startOf, step, viewNames, type View } from '@/lib/timeline';
 import { useCalendar } from '@/store/useCalendar';
 import { usePlanning } from '@/store/usePlanning';
 import { useStore } from '@/store/useStore';
 import { BlockModal } from './BlockModal';
 import { CalendarTasks } from './CalendarTasks';
+import { EventModal } from './EventModal';
 import { Modal, primaryButtonClass, secondaryButtonClass } from './Modal';
 import { PlanningSettingsModal } from './PlanningSettingsModal';
 import { TimingDiagram } from './TimingDiagram';
@@ -58,6 +59,7 @@ type OpenDialog =
   | { name: 'block'; key: string }
   | { name: 'moved'; block: TimeBlock; time: BlockTime }
   | { name: 'work'; session: WorkSession; title: string }
+  | { name: 'event'; event: CalendarEvent }
   | { name: 'settings' };
 
 function suggestedWork(time: BlockTime) {
@@ -69,7 +71,7 @@ function suggestedWork(time: BlockTime) {
 export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask }) => {
   const { tasks: allTasks, contexts, columns, serverChanges, updateTask } = useStore();
   const { planning } = usePlanning();
-  const { blocks, sessions, loadFailed, show, load, add, change } = useCalendar();
+  const { blocks, sessions, google, loadFailed, show, load, loadEvents, add, change } = useCalendar();
   const [view, setView] = useState(readView);
   const [now, setNow] = useState(() => new Date());
   const [anchor, setAnchor] = useState(now);
@@ -87,6 +89,16 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask })
     }, 30_000);
     return () => clearInterval(timer);
   }, [load]);
+
+  // The server reads Google at most once a minute.
+  const { connected } = google;
+  useEffect(() => {
+    if (!connected) return;
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') loadEvents();
+    }, 60_000);
+    return () => clearInterval(timer);
+  }, [connected, loadEvents]);
 
   const sprint = planning?.sprint ?? undefined;
   const days = daysOf(view, anchor, firstWeekday(), sprint);
@@ -122,6 +134,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask })
       if (document.visibilityState !== 'visible') return;
       setNow(new Date());
       load();
+      loadEvents();
     };
     document.addEventListener('visibilitychange', onReturn);
     window.addEventListener('focus', onReturn);
@@ -129,13 +142,19 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask })
       document.removeEventListener('visibilitychange', onReturn);
       window.removeEventListener('focus', onReturn);
     };
-  }, [load]);
+  }, [load, loadEvents]);
 
   const detailed = isDetailed(view);
   const isToday = now.getTime() >= firstTime && now.getTime() < lastTime + 24 * 60 * 60 * 1000;
   // Days without a time don't stretch the hours.
   const setTimes = tasks.flatMap(t => [t.startTime && startOf(t), t.dueTime && deadlineOf(t)]).filter(d => d instanceof Date);
-  const fitted = scaleFor(days, blocks, sessions, detailed && isToday ? [...setTimes, now] : setTimes);
+  // Those of the last period stay until the new ones have been read.
+  const periodEnd = new Date(days[days.length - 1].getFullYear(), days[days.length - 1].getMonth(), days[days.length - 1].getDate() + 1);
+  const events = google.events.filter(event => {
+    const [start, end] = eventSpan(event);
+    return start < periodEnd && (end > days[0] || start >= days[0]);
+  });
+  const fitted = scaleFor(days, blocks, [...sessions, ...events.filter(stretchesHours)], detailed && isToday ? [...setTimes, now] : setTimes);
   const scale = allHours ? { ...fitted, from: 0, to: 24 } : fitted;
 
   const doneColumn = doneColumnId(columns);
@@ -238,6 +257,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask })
           The calendar couldn&apos;t be loaded, so it may be out of date. <button onClick={load} className="underline">Try again</button>
         </p>
       )}
+      {google.problems.map(problem => <p key={problem} role="status" className="mb-3 text-sm text-amber-500 break-words">{problem} Its events may be missing or out of date.</p>)}
       {fullDays.length > 0 && (
         <p className="mb-3 text-sm text-amber-500">
           More than {dayHours} hours of tasks planned: {fullDays.slice(0, 3).join('; ')}{fullDays.length > 3 && `; and ${fullDays.length - 3} more`}. Consider leaving room for things that come up.
@@ -246,7 +266,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask })
 
       <div className="grid items-start gap-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
         <div className="min-w-0 lg:order-last">
-          <Legend workColumn={workColumn} />
+          <Legend workColumn={workColumn} hasGoogle={connected} />
           {!detailed && shownLanes.length > 1 && (
             <div className="flex gap-4 mb-3 text-sm">
               <button onClick={() => setChosenLanes(new Set(contexts.map(c => c.id)))} disabled={shownLanes.every(id => openLanes.has(id))} className={foldClass}>Expand all</button>
@@ -260,6 +280,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask })
             detailed={detailed}
             rows={rows}
             others={others}
+            events={events}
+            onOpenEvent={event => setDialog({ name: 'event', event })}
             blocks={blocks}
             dayHours={dayHours}
             contexts={contexts}
@@ -308,6 +330,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ tasks, onOpenTask })
         <WorkModal suggested={dialog.time && suggestedWork(dialog.time)} taskId={dialog.taskId} tasks={tasks} now={now} onClose={close} />
       )}
       {dialog?.name === 'work' && <WorkModal session={dialog.session} title={dialog.title} tasks={tasks} now={now} onClose={close} />}
+      {dialog?.name === 'event' && <EventModal event={dialog.event} onClose={close} />}
       {dialog?.name === 'settings' && planning && <PlanningSettingsModal settings={planning.settings} onClose={close} />}
     </section>
   );
@@ -317,11 +340,12 @@ const stepClass = `${secondaryButtonClass} flex items-center gap-1`;
 
 const foldClass = 'text-neutral-300 hover:text-white underline underline-offset-4 decoration-neutral-600 disabled:text-neutral-600 disabled:no-underline disabled:pointer-events-none';
 
-const Legend: React.FC<{ workColumn?: string }> = ({ workColumn }) => (
+const Legend: React.FC<{ workColumn?: string; hasGoogle: boolean }> = ({ workColumn, hasGoogle }) => (
   <ul className="flex flex-wrap gap-x-5 gap-y-1 mb-4 text-xs text-neutral-400">
     <li className="flex items-center gap-2"><span className="w-6 h-3 border-x-2 border-neutral-200 bg-[linear-gradient(#e5e5e5,#e5e5e5)] bg-[length:100%_2px] bg-center bg-no-repeat" />Start to deadline</li>
     <li className="flex items-center gap-2"><span className="w-5 h-3.5 rounded-sm border border-dashed border-blue-400 bg-blue-950" />Planned</li>
     <li className="flex items-center gap-2"><span className="w-5 h-3.5 rounded-sm bg-blue-600" />Worked{workColumn && ` (in ${workColumn})`}</li>
     <li className="flex items-center gap-2"><span className="w-5 h-3.5 rounded-sm bg-red-600" />Worked after the deadline</li>
+    {hasGoogle && <li className="flex items-center gap-2"><span className="w-5 h-3.5 rounded-sm bg-violet-900" />Google Calendar</li>}
   </ul>
 );

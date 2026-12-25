@@ -79,6 +79,8 @@ To plan time:
 - An entry can repeat every week on the days you choose, until a last day if you set one. When you change or remove a repeating entry, choose whether that is for this one only or also for the later ones.
 - Views of up to a week show the hours planned for tasks each day. Above six hours the app suggests leaving some room.
 
+Events from Google Calendar can be shown too, once the server is [set up for it](../crates/server/README.md#google-calendar). They have their own row, **Google Calendar**, and with up to three days, events with a time are also shaded behind the tasks. Click one to see when it is. They can only be changed in Google Calendar, and a change there shows here after a minute or two. They don't count towards the planned hours.
+
 To correct worked time, use a view of up to three days:
 
 - Click a filled box to change its start or end, or to remove it. For a card that was left in Doing overnight, set the end to when you stopped.
