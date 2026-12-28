@@ -39,3 +39,64 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+
+  deploy-script:
+    name: Deploy script
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 -m unittest discover -s deploy
+
+  # What servers install. Built for pull requests too, so a broken build shows
+  # up before merging.
+  build:
+    name: Release build
+    # Keep this the server's Ubuntu version: the binary needs its C library.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: cargo build --locked --release -p tohdohboard-server
+      - run: npm ci && npm run build
+        working-directory: web
+      - name: Pack
+        run: |
+          mkdir release
+          cp target/release/tohdohboard-server release/
+          cp -r web/out release/web
+          tar -czf tohdohboard-linux-x86_64.tar.gz -C release .
+      # Servers compare a release with this run's artifact, to be sure it was
+      # built from main. Without `archive: false` the checksums would differ.
+      - uses: actions/upload-artifact@v7
+        with:
+          path: tohdohboard-linux-x86_64.tar.gz
+          archive: false
+          if-no-files-found: error
+
+  # Servers running deploy/tohdoh_deploy.py install the latest release. This is
+  # the only job that can write to the repository, so it runs no project code.
+  release:
+    name: Release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [rust, web, deploy-script, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: tohdohboard-linux-x86_64.tar.gz
+          skip-decompress: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: >
+          gh release create "build-${{ github.run_number }}" tohdohboard-linux-x86_64.tar.gz
+          --target "$GITHUB_SHA" --latest
+          --title "Build ${{ github.run_number }}" --notes "Built from $GITHUB_SHA"

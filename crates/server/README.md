@@ -153,7 +153,7 @@ sudo ufw enable
 
 ## Persistent Setup (systemd)
 
-For a stable and secure production setup, it is recommended to run the server as a `systemd` service.
+The [deploy script](../../deploy) sets all of this up on Ubuntu 24.04 and installs new releases automatically. To do it by hand instead, run the server as a `systemd` service:
 
 ### 1. Build the Binary and the Web App
 You need a C compiler (`sudo apt install build-essential`), a recent stable Rust
