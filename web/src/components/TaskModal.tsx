@@ -1,18 +1,23 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Task, Column as ColumnType } from '@/types';
+import { Repeat, Task, Column as ColumnType } from '@/types';
 import { X, Trash2, Archive, CalendarPlus } from 'lucide-react';
 import type { TaskFields } from '@/lib/board';
 import { usePlanning } from '@/store/usePlanning';
+import { useRepeats } from '@/store/useRepeats';
 import { GoalOptions } from './GoalOptions';
 import { PlannedTimes } from './PlannedTimes';
+import { choiceOf, chosenDays, RepeatFields } from './RepeatFields';
 
 interface TaskModalProps {
   isOpen: boolean;
   onClose: () => void;
-  /** With `thenPlan`, the user wants to plan time for the task next. */
-  onSave: (fields: TaskFields, inSprint: boolean, thenPlan: boolean) => void;
+  /**
+   * With `thenPlan`, the user wants to plan time for the task next. `repeat` is undefined if it
+   * didn't change, and null if the task no longer repeats.
+   */
+  onSave: (fields: TaskFields, inSprint: boolean, thenPlan: boolean, repeat?: Repeat | null) => void;
   onDelete?: (taskId: string) => void;
   onArchive?: (taskId: string) => void;
   task?: Task;
@@ -53,11 +58,28 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     task?.contextId || defaultContextId || (contexts.length > 0 ? contexts[0].id : '')
   );
 
+  const { repeats } = useRepeats();
+  const [stored] = useState(() => repeats?.find(r => r.taskId === task?.id));
+  const [repeat, setRepeat] = useState(() => choiceOf(stored));
+  const hasNewDates =
+    startDate !== (task?.startDate || '') || startTime !== (task?.startTime || '') ||
+    dueDate !== (task?.dueDate || '') || dueTime !== (task?.dueTime || '');
+
   if (!isOpen) return null;
+
+  const repeatChange = (): Repeat | null | undefined => {
+    if (!repeat.on) return stored ? null : undefined;
+    const days = chosenDays(repeat, startDate);
+    const isSame = stored && days.length === stored.repeat.days.length && days.every(d => stored.repeat.days.includes(d))
+      && repeat.until === (stored.repeat.until ?? '');
+    if (isSame && !(hasNewDates && repeat.movesDates)) return undefined;
+    return { ...stored?.repeat, days, until: repeat.until || undefined };
+  };
 
   const save = (thenPlan: boolean) => {
     if (!title.trim() || !contextId || !status) return;
-    onSave({ title, description, status, contextId, startDate, startTime, dueDate, dueTime, goalId }, inSprint, thenPlan);
+    if (repeat.on && chosenDays(repeat, startDate).length === 0) return;
+    onSave({ title, description, status, contextId, startDate, startTime, dueDate, dueTime, goalId }, inSprint, thenPlan, repeatChange());
     onClose();
   };
 
@@ -135,6 +157,8 @@ export const TaskModal: React.FC<TaskModalProps> = ({
           {startDate && dueDate && `${startDate} ${startTime}` > `${dueDate} ${dueTime || '24:00'}` && (
             <p className="text-xs text-amber-500">The start date is after the due date.</p>
           )}
+
+          {repeats && <RepeatFields stored={stored} choice={repeat} startDate={startDate} hasNewDates={hasNewDates} onChange={setRepeat} />}
 
           {planning && (planning.goals.length > 0 || sprint) && (
             <div className="space-y-3">

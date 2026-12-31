@@ -1,5 +1,5 @@
 //! On-disk storage of boards: `data.json`, `archive.json`, `planning.json`,
-//! `blocks.json`, `worked.json` and `moves.jsonl` in one directory.
+//! `blocks.json`, `repeats.json`, `worked.json` and `moves.jsonl` in one directory.
 //!
 //! Writes are atomic (temporary file, `fsync`, rename), so a crash never leaves
 //! a half-written file behind. All access to one board directory is serialized
@@ -22,6 +22,7 @@ use crate::archive::timestamp;
 use crate::blocks::Blocks;
 use crate::moves;
 use crate::planning::Planning;
+use crate::repeats::Repeats;
 use crate::work::Corrections;
 
 /// File name of the board document.
@@ -32,6 +33,8 @@ pub const ARCHIVE_FILE: &str = "archive.json";
 pub const PLANNING_FILE: &str = "planning.json";
 /// File name of the time blocks.
 pub const BLOCKS_FILE: &str = "blocks.json";
+/// File name of the tasks that come back as a new card.
+pub const REPEATS_FILE: &str = "repeats.json";
 /// File name of the corrections to worked time ([`work`](crate::work)).
 pub const WORKED_FILE: &str = "worked.json";
 /// File name of the history of task moves ([`moves`]).
@@ -223,6 +226,24 @@ impl BoardFiles<'_> {
     /// Fails if the directory cannot be created or the file cannot be written.
     pub fn write_blocks(&self, blocks: &Blocks) -> Result<()> {
         write_json(self.dir, BLOCKS_FILE, &serde_json::to_value(blocks)?)
+    }
+
+    /// Reads `repeats.json`; no file means that no task repeats.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`BoardFiles::read_planning`].
+    pub fn read_repeats(&self) -> Result<Repeats> {
+        self.read_versioned(REPEATS_FILE, crate::repeats::FORMAT_VERSION)
+    }
+
+    /// Atomically replaces `repeats.json`.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`BoardFiles::write_board`].
+    pub fn write_repeats(&self, repeats: &Repeats) -> Result<()> {
+        write_json(self.dir, REPEATS_FILE, &serde_json::to_value(repeats)?)
     }
 
     /// Reads a file that has a `formatVersion`; the default if there is none.

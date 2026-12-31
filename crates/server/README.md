@@ -30,7 +30,8 @@ TOHDOH_CONFIG=./config.toml cargo run -p tohdohboard-server
 
 If `data.json`, `archive.json`, `planning.json`, `blocks.json` or `worked.json` exists but is not valid JSON, the server
 answers `500` instead of serving an empty board, so no client overwrites the
-damaged file. Repair or move it aside to recover. Files are written atomically (temporary file + rename).
+damaged file. Repair or move it aside to recover. With a damaged `repeats.json`, the board still
+works, but no new cards of repeating tasks come. Files are written atomically (temporary file + rename).
 
 ## Web app
 
@@ -159,6 +160,24 @@ clocks change. `GET` returns it once for each time in the period, always with th
 same `id`. To change or delete entries, add `?date=2026-01-05&scope=one` or
 `scope=later` to the URL. `one` turns that entry into a block of its own; `later`
 leaves the entries before it as they were.
+
+## Repeating tasks
+
+A task can come back as a new card, such as a weekly report. This is stored in
+`repeats.json`, not on the board.
+
+| Route | Body | Response |
+|---|---|---|
+| `GET /api/repeats` | | `{ "repeats": [{ "taskId", "repeat", "nextDate", "nextDueDate" }] }` |
+| `PUT /api/tasks/{id}/repeat` | `{ "repeat": { "days": ["mon"], "until": "2026-05-08" }, "timeZone": "America/Denver" }` | All repeats |
+| `DELETE /api/tasks/{id}/repeat` | | All repeats |
+
+`GET /api/data` and `GET /api/repeats` add the cards that are due. A card is due
+when its day has come and the card before it is done, archived or deleted.
+`taskId` is always the newest card, which gets the repeat from the one before it.
+"Done" is the `done_column` of the `[archive]` section. The start and due dates
+are taken from the card when the repeat is set, and keep their distance to the
+repeat day; `PUT` again to use changed ones.
 
 ## Documentation
 

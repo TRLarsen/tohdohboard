@@ -23,9 +23,11 @@
 
 mod calendar;
 mod planning;
+mod repeats;
 
 pub use calendar::*;
 pub use planning::*;
+pub use repeats::*;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Number, Value};
@@ -323,6 +325,9 @@ mod tests {
             declare::<WorkedData>(&cfg),
             declare::<NewWork>(&cfg),
             declare::<WorkChanges>(&cfg),
+            declare::<NewTaskRepeat>(&cfg),
+            declare::<TaskRepeat>(&cfg),
+            declare::<RepeatsData>(&cfg),
         ]
         .concat();
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../web/src/types/index.ts");

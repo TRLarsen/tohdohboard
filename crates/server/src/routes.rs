@@ -5,13 +5,13 @@ use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{any, delete, get, patch, post};
+use axum::routing::{any, delete, get, patch, post, put};
 use axum::{Json, Router};
 use chrono::Utc;
 use serde_json::{Value, json};
 use tohdohboard_types::{
     ArchivedCount, BlockChanges, BlocksData, EndSprint, GoalChanges, NewBlock,
-    NewProgress, NewSprint, NewWork, PlanningData, RestoredCount, SettingsChanges, SprintChanges,
+    NewProgress, NewSprint, NewTaskRepeat, NewWork, PlanningData, RepeatsData, RestoredCount, SettingsChanges, SprintChanges,
     TaskIds, TimeBlock, WorkChanges, WorkedData,
 };
 use tower_http::cors::{Any, CorsLayer};
@@ -22,6 +22,7 @@ use crate::archive;
 use crate::blocks::{self, Period, Selection};
 use crate::moves::{self, Stay};
 use crate::planning::{self, Planning, Refusal, Tasks};
+use crate::repeats::{self, Repeats};
 use crate::store::{Board, BoardFiles};
 use crate::version;
 use crate::work::{self, Corrections};
@@ -58,6 +59,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/sprints/:id/end", post(post_sprint_end))
         .route("/api/blocks", get(get_blocks).post(post_block))
         .route("/api/blocks/:id", patch(patch_block).delete(delete_block))
+        .route("/api/repeats", get(get_repeats))
+        .route("/api/tasks/:id/repeat", put(put_repeat).delete(delete_repeat))
         .route("/api/worked", get(get_worked).post(post_worked))
         .route("/api/worked/:id", patch(patch_worked).delete(delete_worked))
         // Keeps mistyped API paths from being answered by the web app.
@@ -147,7 +150,8 @@ impl FromRequestParts<AppState> for Board {
     }
 }
 
-/// `GET /api/data`: runs the archive sweep, then returns the board document.
+/// `GET /api/data`: runs the archive sweep, adds the cards of repeating tasks that
+/// are due, then returns the board document.
 ///
 /// A missing `data.json` yields the default board; an unreadable or corrupt
 /// one yields `500` rather than a default board a client might save over it.
@@ -172,7 +176,15 @@ async fn get_data(State(state): State<AppState>, board: Board) -> Result<Respons
                     report.archived, report.deleted
                 );
             }
-            Ok(doc)
+            match add_due_cards(files, &cfg.done_column) {
+                Ok(false) => Ok(doc),
+                Ok(true) => files.read_board(),
+                Err(e) => {
+                    // The board is still good to work with.
+                    eprintln!("error: could not add the cards of repeating tasks: {e:#}");
+                    files.read_board()
+                }
+            }
         })
         .await?;
     Ok(([(header::ETAG, version::etag(&doc))], Json(doc)).into_response())
@@ -208,6 +220,9 @@ async fn put_data(
             }
             let dropped = archive::drop_archived(&mut doc, &files.read_archive()?);
             files.write_board(&doc)?;
+            if let Err(e) = update_templates(files, &doc) {
+                eprintln!("error: could not update the repeating tasks: {e:#}");
+            }
             Ok(Some((dropped == 0).then(|| version::etag(&doc))))
         })
         .await?;
@@ -460,6 +475,99 @@ async fn get_blocks(
     let stored = board.with_files(|files| files.read_blocks()).await?;
     let blocks = blocks::within(stored.blocks, &period);
     Ok(Json(BlocksData { blocks }))
+}
+
+/// Takes over changes to repeating tasks for their next cards.
+fn update_templates(files: &BoardFiles, doc: &Value) -> anyhow::Result<()> {
+    let mut repeats = files.read_repeats()?;
+    if repeats::update_templates(&mut repeats, doc) {
+        files.write_repeats(&repeats)?;
+    }
+    Ok(())
+}
+
+/// Adds the cards of repeating tasks that are due. Returns whether there were any.
+///
+/// The repeats are written last: if we crash before that, the same cards are
+/// found again the next time, and only what is missing is added.
+fn add_due_cards(files: &BoardFiles, done_column: &str) -> anyhow::Result<bool> {
+    let mut repeats = files.read_repeats()?;
+    if repeats.series.is_empty() {
+        return Ok(false);
+    }
+    let now = Utc::now();
+    let mut doc = files.read_board()?;
+    let before = repeats.series.len();
+    let cards = repeats::add_due(&mut repeats, &mut doc, done_column, now);
+    if !cards.is_empty() {
+        let mut planning = files.read_planning()?;
+        let mut blocks = files.read_blocks()?;
+        let mut is_planned = false;
+        let mut has_blocks = false;
+        for card in &cards {
+            is_planned |= planning::follow_in_sprint(&mut planning, &card.old_id, &card.id, now);
+            has_blocks |= blocks::hand_over(&mut blocks, &card.old_id, &card.id, card.today, now);
+        }
+        files.write_board(&doc)?;
+        if is_planned {
+            files.write_planning(&planning)?;
+        }
+        if has_blocks {
+            files.write_blocks(&blocks)?;
+        }
+    }
+    if !cards.is_empty() || repeats.series.len() != before {
+        files.write_repeats(&repeats)?;
+    }
+    Ok(!cards.is_empty())
+}
+
+/// `GET /api/repeats`: the tasks that come back as a new card. Adds the cards
+/// that are due first, so the board may be newer than the client's.
+async fn get_repeats(State(state): State<AppState>, board: Board) -> Result<Json<RepeatsData>, AppError> {
+    let done_column = state.config.archive.done_column.clone();
+    let data = board
+        .with_files(move |files| {
+            add_due_cards(files, &done_column)?;
+            Ok(repeats::overview(&files.read_repeats()?))
+        })
+        .await?;
+    Ok(Json(data))
+}
+
+/// Runs `change` on the repeating tasks and saves them. Answers with all of them.
+async fn change_repeats(
+    board: Board,
+    change: impl FnOnce(&mut Repeats, &Value) -> Result<(), Refusal> + Send + 'static,
+) -> Result<Json<RepeatsData>, AppError> {
+    let data = board
+        .with_files(move |files| {
+            let mut repeats = files.read_repeats()?;
+            change(&mut repeats, &files.read_board()?)?;
+            files.write_repeats(&repeats)?;
+            Ok(repeats::overview(&repeats))
+        })
+        .await?;
+    Ok(Json(data))
+}
+
+/// `PUT /api/tasks/{id}/repeat`: makes a task come back as a new card, or changes
+/// when it does.
+async fn put_repeat(
+    board: Board,
+    Path(id): Path<String>,
+    Json(body): Json<NewTaskRepeat>,
+) -> Result<Json<RepeatsData>, AppError> {
+    change_repeats(board, move |repeats, doc| repeats::set(repeats, &id, body, doc, Utc::now())).await
+}
+
+/// `DELETE /api/tasks/{id}/repeat`: no more new cards. The task stays.
+async fn delete_repeat(board: Board, Path(id): Path<String>) -> Result<Json<RepeatsData>, AppError> {
+    change_repeats(board, move |repeats, _| {
+        repeats::stop(repeats, &id);
+        Ok(())
+    })
+    .await
 }
 
 /// `GET /api/worked?start=&end=`: when tasks were worked on.

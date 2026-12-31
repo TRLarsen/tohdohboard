@@ -121,10 +121,14 @@ pub fn within(blocks: Vec<TimeBlock>, span: &Span) -> Vec<TimeBlock> {
 fn occurs_on(block: &TimeBlock, day: NaiveDate) -> bool {
     let Some(repeat) = &block.repeat else { return false };
     let text = day.to_string();
-    first_day(&block.time).is_ok_and(|first| first <= day)
+    first_day(&block.time).is_ok_and(|first| first <= day && is_repeat_day(repeat, first, day))
         && repeat.until.as_ref().is_none_or(|until| text <= *until)
-        && repeat.days.contains(&weekday(day))
         && !block.skipped.contains(&text)
+}
+
+/// Whether `day` is one that `repeat` means. Its rhythm counts from the day `_from`.
+pub(crate) fn is_repeat_day(repeat: &Repeat, _from: NaiveDate, day: NaiveDate) -> bool {
+    repeat.days.contains(&weekday(day))
 }
 
 fn weekday(day: NaiveDate) -> Weekday {
@@ -172,7 +176,7 @@ fn local_time(zone: Tz, local: chrono::NaiveDateTime) -> DateTime<Tz> {
         .unwrap_or_else(|| zone.from_utc_datetime(&local))
 }
 
-fn parse_zone(name: &str) -> Result<Tz> {
+pub(crate) fn parse_zone(name: &str) -> Result<Tz> {
     name.parse().map_err(|_| Refusal::Invalid(format!("'{name}' is not a known time zone.")))
 }
 
@@ -301,6 +305,33 @@ pub fn delete(blocks: &mut Blocks, id: &str, selection: &Selection, now: DateTim
         blocks.blocks.remove(index);
     }
     Ok(())
+}
+
+/// How far [`hand_over`] looks for the next entry.
+const DAYS_AHEAD: usize = 400;
+
+/// Gives the repeating blocks of one task to another from `day` on. Returns
+/// whether there were any.
+pub fn hand_over(blocks: &mut Blocks, old_task: &str, new_task: &str, day: NaiveDate, now: DateTime<Utc>) -> bool {
+    let mut changed = false;
+    let mut new = Vec::new();
+    for block in blocks.blocks.iter_mut().filter(|b| b.repeat.is_some() && b.task_id.as_deref() == Some(old_task)) {
+        let Some(first) = day.iter_days().take(DAYS_AHEAD).find(|d| occurs_on(block, *d)) else { continue };
+        let Ok(time) = on_day(&block.time, first) else { continue };
+        changed = true;
+        let mut rest = TimeBlock { time, task_id: Some(new_task.to_owned()), updated_at: timestamp(now), ..block.clone() };
+        let from = first.to_string();
+        rest.skipped.retain(|date| *date >= from);
+        if take_out(block, first, RepeatScope::Later, now) {
+            rest.id = new_id();
+            rest.created_at = timestamp(now);
+            new.push(rest);
+        } else {
+            *block = rest;
+        }
+    }
+    blocks.blocks.append(&mut new);
+    changed
 }
 
 fn position(blocks: &Blocks, id: &str) -> Result<usize> {

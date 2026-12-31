@@ -26,6 +26,9 @@
 //!   with a message for the user.
 //! * `GET /api/blocks?start=&end=` returns the time blocks of a period;
 //!   `POST /api/blocks`, `PATCH` and `DELETE /api/blocks/{id}` change them.
+//! * `GET /api/repeats` returns the tasks that come back as a new card; `PUT` and
+//!   `DELETE /api/tasks/{id}/repeat` change that. Cards that are due are added by
+//!   this and by `GET /api/data` ([`repeats::add_due`]).
 //! * `GET /api/worked?start=&end=` returns when tasks were being worked on;
 //!   `POST /api/worked`, `PATCH` and `DELETE /api/worked/{id}` correct that.
 //!
@@ -39,6 +42,7 @@
 //! * [`archive`]: pure archive and sweep logic.
 //! * [`planning`]: the rules for goals and sprints.
 //! * [`blocks`]: the rules for time blocks.
+//! * [`repeats`]: the rules for tasks that come back as a new card.
 //! * [`moves`]: the history of task moves.
 //! * [`work`]: the rules for worked time.
 //! * [`version`]: board versions, to detect conflicting saves.
@@ -52,6 +56,7 @@ pub mod blocks;
 pub mod config;
 pub mod moves;
 pub mod planning;
+pub mod repeats;
 pub mod routes;
 pub mod store;
 pub mod version;
