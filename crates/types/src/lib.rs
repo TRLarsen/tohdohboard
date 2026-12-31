@@ -308,6 +308,8 @@ mod tests {
             declare::<BlocksData>(&cfg),
             declare::<NewBlock>(&cfg),
             declare::<BlockChanges>(&cfg),
+            declare::<WorkSession>(&cfg),
+            declare::<WorkedData>(&cfg),
         ]
         .concat();
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../web/src/types/index.ts");

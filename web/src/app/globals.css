@@ -19,13 +19,3 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
-
-/* The calendar in the app's colours. */
-.app-calendar [data-color-scheme="dark"] {
-  --fc-classic-background: var(--background);
-  --fc-classic-border: #262626;
-  --fc-classic-strong-border: #404040;
-  --fc-classic-muted-foreground: #a3a3a3;
-  --fc-classic-faint-foreground: #737373;
-  --fc-classic-today: #3b82f614;
-}

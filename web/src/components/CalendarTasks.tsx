@@ -1,7 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef } from 'react';
-import { Draggable } from '@fullcalendar/react/interaction';
+import React from 'react';
 import { CalendarCheck, CalendarDays } from 'lucide-react';
 import type { Task } from '@/types';
 import { formatDueDate, localToday } from '@/lib/board';
@@ -13,30 +12,20 @@ interface CalendarTasksProps {
   tasks: Task[];
   /** The tasks that have time in the period that is shown. */
   plannedIds: Set<string>;
-  laneColor: (contextId: string) => string;
   onPlan: (task: Task) => void;
+  onDrag: (event: React.PointerEvent, task: Task) => void;
 }
 
 // Tasks without a due date come last.
 const byDueDate = (a: Task, b: Task) => (a.dueDate || '9999').localeCompare(b.dueDate || '9999');
 
 /** The tasks that can be dragged into the calendar. Clicking one opens a dialog instead. */
-export const CalendarTasks: React.FC<CalendarTasksProps> = ({ tasks, plannedIds, laneColor, onPlan }) => {
+export const CalendarTasks: React.FC<CalendarTasksProps> = ({ tasks, plannedIds, onPlan, onDrag }) => {
   const { contexts } = useStore();
   const { planning, sprintOnly, setSprintOnly } = usePlanning();
-  const listRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!listRef.current) return;
-    const draggable = new Draggable(listRef.current, {
-      itemSelector: '[data-task-id]',
-      eventData: el => ({ title: el.dataset.title, color: el.dataset.color, duration: '01:00' }),
-    });
-    return () => draggable.destroy();
-  }, []);
 
   return (
-    <aside aria-label="Tasks to plan" className="flex flex-col min-h-0 p-3 bg-neutral-900/50 border border-neutral-800 rounded-lg">
+    <aside aria-label="Tasks to plan" className="flex flex-col lg:max-h-[calc(100vh-13rem)] lg:min-h-64 p-3 bg-neutral-900/50 border border-neutral-800 rounded-lg">
       <h2 className="text-sm font-bold text-neutral-300">Tasks to plan</h2>
       <p className="mt-1 mb-2 text-xs text-neutral-500">Drag a task into the calendar, or click it.</p>
       {planning?.sprint && (
@@ -45,26 +34,22 @@ export const CalendarTasks: React.FC<CalendarTasksProps> = ({ tasks, plannedIds,
           Only this sprint
         </label>
       )}
-      <div ref={listRef} className="flex-1 min-h-0 overflow-y-auto space-y-4">
+      <div className="flex-1 min-h-0 overflow-y-auto space-y-4">
         {tasks.length === 0 && <p className="py-2 text-sm text-neutral-500">No unfinished tasks{planning?.sprint && sprintOnly ? ' in this sprint' : ''}.</p>}
         {contexts.map(lane => {
           const inLane = tasks.filter(t => t.contextId === lane.id).sort(byDueDate);
           if (inLane.length === 0) return null;
           return (
             <section key={lane.id}>
-              <h3 className="flex items-center gap-2 mb-1.5 text-xs font-semibold text-neutral-400">
-                <span className="w-2 h-2 rounded-full" style={{ background: laneColor(lane.id) }} />
-                {lane.name}
-              </h3>
+              <h3 className="mb-1.5 text-xs font-semibold text-neutral-400">{lane.name}</h3>
               <ul className="space-y-1.5">
                 {inLane.map(task => (
                   <li key={task.id}>
                     <button
-                      data-task-id={task.id}
-                      data-title={task.title}
-                      data-color={laneColor(lane.id)}
+                      // With a finger, dragging scrolls the list.
+                      onPointerDown={e => { if (e.pointerType !== 'touch') onDrag(e, task); }}
                       onClick={() => onPlan(task)}
-                      className="w-full px-2.5 py-2 text-left text-sm text-neutral-200 bg-neutral-800 border border-neutral-700 hover:border-neutral-500 rounded-md cursor-grab transition-colors"
+                      className="w-full px-2.5 py-2 text-left text-sm text-neutral-200 bg-neutral-800 border border-neutral-700 hover:border-neutral-500 rounded-md cursor-grab select-none transition-colors"
                     >
                       <span className="block break-words">{task.title}</span>
                       {(task.dueDate || plannedIds.has(task.id)) && (

@@ -31,7 +31,7 @@ Goals are pinned above the board.
 - Progress counts towards a number if the goal has one (14 of 60 homes), else the smaller goals that are done, else the linked tasks that are done.
 - Set a goal's state to **Later** to take it off the board without losing it.
 
-With more than three active goals the app suggests setting one aside. The settings button next to the goals changes that number, the length of a sprint and the hours to plan per day.
+With more than three active goals the app suggests setting one aside. The settings button next to the goals changes that number, the length of a sprint, the hours to plan per day and the column for work.
 
 ## Sprints
 
@@ -42,17 +42,24 @@ A sprint is a fixed period, two weeks by default, with the tasks you choose for 
 
 ## Calendar
 
-**Calendar** at the top shows the days instead of the board: one day, three days, the work week, the week or the month.
+**Calendar** at the top shows time instead of the board, as a timing diagram: time runs from left to right, and each task has a line of its own. Choose a day, three days, the work week, the week, the sprint or the month.
 
-- Drag a task into the calendar to set time aside for it, or click it to type the times. A task can have several entries, and moving them doesn't change the task.
-- Click a free slot, or drag over several, to plan something. It doesn't have to be a task.
-- The **Loose** row is for plans without a fixed time, such as "Saturday afternoon".
-- Drag an entry to move it, drag its lower edge to change its length, and click it for the rest. On a phone, tap instead, or press and hold before you drag.
+- The line of a task runs from its start date to its deadline, with a mark at each. A side without a date has no mark. After the deadline the line is dashed and red.
+- Dashed boxes are planned time, and filled ones are worked time: the time the task was in the Doing column. Another column can be chosen in the settings, and work after the deadline is red.
+- With up to three days, planned time is above the line and worked time below it. The longer views group tasks by swimlane and goal, and show one swimlane in full. Click another to unfold that one.
+- The hours from 8 AM to 8 PM are shown, and more if something is planned or done outside them. **All 24 hours** shows the rest.
+
+To plan time:
+
+- Drag a task from the list into the diagram, or click it to type the times. A task can have several entries, and moving them doesn't change the task.
+- Click a free place, or drag over it, to plan something there. On a task's line it is for that task; elsewhere it doesn't have to be for a task.
+- Entries that aren't tasks, such as a class, are in the row **Other plans** and shaded behind the tasks.
+- An entry without a fixed time, such as "Saturday afternoon", fills that part of the day.
+- Drag an entry to move it, drag its right edge to change its length, and click it for the rest. Where hours are too narrow, as in the month, dragging changes only the day.
 - An entry can repeat every week on the days you choose, until a last day if you set one. When you change or remove a repeating entry, choose whether that is for this one only or also for the later ones.
-- Entries of four hours or more that aren't tasks, such as Work or Sleep, are shown behind the others, so you can plan tasks within them. Click their title to change them. If something covers it, click a free slot within the entry, then **Change "Work" instead**.
-- Each day shows the hours planned for tasks. Above six hours the app suggests leaving some room.
+- Views of up to a week show the hours planned for tasks each day. Above six hours the app suggests leaving some room.
 
-The calendar uses the time zone of your device.
+On a phone, tap a task in the list to plan it; dragging scrolls the list. The calendar uses the time zone of your device.
 
 ## Running the Web App
 

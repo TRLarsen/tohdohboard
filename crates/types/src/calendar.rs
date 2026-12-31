@@ -1,4 +1,4 @@
-//! Time blocks, as exchanged by `/api/blocks`.
+//! Time blocks, as exchanged by `/api/blocks`, and worked time, by `/api/worked`.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -95,6 +95,10 @@ pub struct TimeBlock {
     pub task_id: Option<String>,
     /// What it is for. With a `taskId`, the task's title when the block was made.
     pub title: String,
+    /// What to do in this block, such as "Write the introduction"; may be empty.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[cfg_attr(test, ts(optional, as = "Option<String>"))]
+    pub note: String,
     /// When it is. For a repeating block that is stored, the first time; in the
     /// reply to `GET /api/blocks`, one of the times in the period.
     pub time: BlockTime,
@@ -139,6 +143,10 @@ pub struct NewBlock {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub title: Option<String>,
+    /// See `TimeBlock`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub note: Option<String>,
     /// When it is.
     pub time: BlockTime,
     /// On which days it repeats. It starts on the first of them that isn't
@@ -160,10 +168,39 @@ pub struct BlockChanges {
     /// See `TimeBlock`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
+    pub note: Option<String>,
+    /// See `TimeBlock`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub time: Option<BlockTime>,
     /// On which days it repeats from now on. If it is left out and `time` moves
     /// to another day of the week, the block repeats on that day instead.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub repeat: Option<Repeat>,
+}
+
+/// A time during which a task was in the column for work (`workColumn` in
+/// `PlanningSettings`).
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct WorkSession {
+    /// Id of the task.
+    pub task_id: String,
+    /// When the task came into the column (RFC 3339 UTC).
+    pub start: String,
+    /// When it left the column (RFC 3339 UTC). Missing while it is still there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub end: Option<String>,
+}
+
+/// Reply to `GET /api/worked`.
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct WorkedData {
+    /// The sessions that are at least partly in the period, in the order in
+    /// which they started. Their start and end can be outside it.
+    pub sessions: Vec<WorkSession>,
 }

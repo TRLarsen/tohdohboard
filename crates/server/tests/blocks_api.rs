@@ -80,8 +80,8 @@ async fn blocks_can_be_moved_renamed_and_deleted() {
     assert_eq!(block["title"], "Hike");
     let url = format!("/api/blocks/{}", block["id"].as_str().unwrap());
 
-    let moved = send(&t, "PATCH", &url, json!({ "time": nine_to_ten() })).await.json();
-    assert_eq!((&moved["title"], &moved["time"]), (&json!("Hike"), &nine_to_ten()));
+    let moved = send(&t, "PATCH", &url, json!({ "time": nine_to_ten(), "note": "With water " })).await.json();
+    assert_eq!((&moved["title"], &moved["time"], &moved["note"]), (&json!("Hike"), &nine_to_ten(), &json!("With water")));
 
     for body in [
         json!({ "title": "" }),
@@ -195,4 +195,23 @@ async fn later_entries_change_without_the_earlier_ones() {
     let daily = json!({ "repeat": { "days": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], "until": "2026-01-17" } });
     send(&t, "PATCH", &lab, daily).await;
     assert_eq!(starts(&t, "Lab", both.0, both.1).await.len(), 3);
+}
+
+#[tokio::test]
+async fn worked_time_follows_the_chosen_column() {
+    let t = TestApp::new("");
+    let line = |at: &str, from: &str, to: &str| {
+        json!({ "at": at, "taskId": "a", "from": { "status": from }, "to": { "status": to } }).to_string()
+    };
+    let history = [line("2026-01-05T16:00:00.000Z", "todo", "doing"), line("2026-01-05T17:00:00.000Z", "doing", "review")];
+    let uri = format!("/api/worked?start={}&end={}", MONDAY.0, MONDAY.1);
+    assert_eq!(t.get(&uri).await.json(), json!({ "sessions": [] }));
+
+    std::fs::write(t.path("moves.jsonl"), history.join("\n")).unwrap();
+    let session = json!({ "taskId": "a", "start": "2026-01-05T16:00:00.000Z", "end": "2026-01-05T17:00:00.000Z" });
+    assert_eq!(t.get(&uri).await.json(), json!({ "sessions": [session] }));
+
+    send(&t, "PATCH", "/api/planning/settings", json!({ "workColumn": "review" })).await;
+    let session = json!({ "taskId": "a", "start": "2026-01-05T17:00:00.000Z" });
+    assert_eq!(t.get(&uri).await.json(), json!({ "sessions": [session] }));
 }

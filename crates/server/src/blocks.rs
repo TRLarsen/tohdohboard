@@ -214,6 +214,7 @@ pub fn add(blocks: &mut Blocks, new: NewBlock, board: &Value, now: DateTime<Utc>
         id: new_id(),
         task_id: new.task_id,
         title,
+        note: new.note.unwrap_or_default().trim().to_owned(),
         time,
         repeat,
         skipped: Vec::new(),
@@ -256,6 +257,9 @@ pub fn change(blocks: &mut Blocks, id: &str, selection: &Selection, changes: Blo
         Some(title) => check_title(&title)?,
         None => block.title,
     };
+    if let Some(note) = changes.note {
+        block.note = note.trim().to_owned();
+    }
     if let Some(time) = changes.time {
         check_time(&time)?;
         if let (Some(repeat), Some((day, _))) = (&mut block.repeat, selected) {

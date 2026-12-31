@@ -26,6 +26,7 @@
 //!   with a message for the user.
 //! * `GET /api/blocks?start=&end=` returns the time blocks of a period;
 //!   `POST /api/blocks`, `PATCH` and `DELETE /api/blocks/{id}` change them.
+//! * `GET /api/worked?start=&end=` returns when tasks were being worked on.
 //!
 //! There is no authentication, and CORS allows any origin, so run it only on a
 //! trusted network such as a tailnet.

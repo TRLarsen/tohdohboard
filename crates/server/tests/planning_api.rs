@@ -58,7 +58,7 @@ fn moves(t: &TestApp) -> Vec<Value> {
 async fn starts_empty_without_writing_anything() {
     let t = TestApp::new("");
     let expected = json!({
-        "settings": { "goalCap": 3, "sprintDays": 14, "dayHours": 6 },
+        "settings": { "goalCap": 3, "sprintDays": 14, "dayHours": 6, "workColumn": "doing" },
         "goals": [], "pastSprints": [], "overGoalCap": false
     });
     assert_eq!(t.get("/api/planning").await.json(), expected);
@@ -142,7 +142,7 @@ async fn goals_nest_but_not_in_a_loop() {
 async fn only_active_top_level_goals_count_towards_the_cap() {
     let t = TestApp::new("");
     let data = ok(&t, "PATCH", "/api/planning/settings", json!({ "goalCap": 1 })).await;
-    assert_eq!(data["settings"], json!({ "goalCap": 1, "sprintDays": 14, "dayHours": 6 }));
+    assert_eq!(data["settings"], json!({ "goalCap": 1, "sprintDays": 14, "dayHours": 6, "workColumn": "doing" }));
     let (_, vision) = add_goal(&t, json!({ "title": "vision", "kind": "vision" })).await;
     let (_, a) = add_goal(&t, json!({ "title": "a", "parentId": vision })).await;
     add_goal(&t, json!({ "title": "part", "parentId": a })).await;
@@ -158,6 +158,7 @@ async fn only_active_top_level_goals_count_towards_the_cap() {
     refused(&t, "PATCH", "/api/planning/settings", json!({ "goalCap": 0 }), 422).await;
     refused(&t, "PATCH", "/api/planning/settings", json!({ "sprintDays": 0 }), 422).await;
     refused(&t, "PATCH", "/api/planning/settings", json!({ "dayHours": 25 }), 422).await;
+    refused(&t, "PATCH", "/api/planning/settings", json!({ "workColumn": " " }), 422).await;
 }
 
 #[tokio::test]

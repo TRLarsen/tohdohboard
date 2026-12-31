@@ -522,6 +522,12 @@ pub fn change_settings(planning: &mut Planning, changes: SettingsChanges) -> Res
         }
         planning.settings.day_hours = hours;
     }
+    if let Some(column) = changes.work_column {
+        if column.trim().is_empty() {
+            return invalid("Choose the column whose tasks you are working on.");
+        }
+        planning.settings.work_column = column;
+    }
     Ok(())
 }
 

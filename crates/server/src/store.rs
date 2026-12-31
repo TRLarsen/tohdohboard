@@ -154,6 +154,19 @@ impl BoardFiles<'_> {
         Ok(())
     }
 
+    /// Reads the text of `moves.jsonl`; no file means no history.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the file exists but cannot be read.
+    pub fn read_moves(&self) -> Result<String> {
+        match fs::read(self.dir.join(MOVES_FILE)) {
+            Ok(bytes) => Ok(String::from_utf8_lossy(&bytes).into_owned()),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(String::new()),
+            Err(e) => Err(e).context("could not read the history of task moves"),
+        }
+    }
+
     /// Reads `planning.json`; no file means no goals and sprints.
     ///
     /// # Errors
