@@ -16,7 +16,9 @@ use reqwest::header::{ETAG, IF_MATCH};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::env;
-use tohdohboard_types::{ArchiveData, ArchivedCount, ArchivedTask, PlanningData, RestoredCount, TaskIds, TohdohBoardData};
+use tohdohboard_types::{
+    ArchiveData, ArchivedCount, ArchivedTask, BlocksData, PlanningData, RestoredCount, TaskIds, TimeBlock, TohdohBoardData, WorkSession, WorkedData,
+};
 
 /// The save was refused because the board has changed since it was loaded.
 /// Nothing was written.
@@ -25,6 +27,7 @@ use tohdohboard_types::{ArchiveData, ArchivedCount, ArchivedTask, PlanningData, 
 pub struct BoardChanged;
 
 /// Handle to the server that stores the board.
+#[derive(Clone)]
 pub struct Storage {
     /// Value of `TOHDOH_URL`: the server's `/api/data` URL.
     url: String,
@@ -137,6 +140,33 @@ impl Storage {
     /// Same failure modes as [`Storage::load`].
     pub fn planning(&self) -> Result<PlanningData> {
         parse_json(get(&sibling_url(&self.url, "planning")?, "goals and sprints")?, "planning")
+    }
+
+    /// Loads the time blocks of a period (`GET /api/blocks`). `start` and `end`
+    /// are RFC 3339 times.
+    ///
+    /// # Errors
+    ///
+    /// Same failure modes as [`Storage::load`].
+    pub fn blocks(&self, start: &str, end: &str) -> Result<Vec<TimeBlock>> {
+        let blocks: BlocksData = self.in_period("blocks", "time blocks", start, end)?;
+        Ok(blocks.blocks)
+    }
+
+    /// Loads when tasks were worked on in a period (`GET /api/worked`).
+    ///
+    /// # Errors
+    ///
+    /// Same failure modes as [`Storage::load`].
+    pub fn worked(&self, start: &str, end: &str) -> Result<Vec<WorkSession>> {
+        let worked: WorkedData = self.in_period("worked", "worked time", start, end)?;
+        Ok(worked.sessions)
+    }
+
+    fn in_period<T: DeserializeOwned>(&self, name: &str, what: &str, start: &str, end: &str) -> Result<T> {
+        // In a URL, a plain `+` means a space.
+        let query = format!("{name}?start={start}&end={end}").replace('+', "%2B");
+        parse_json(get(&sibling_url(&self.url, &query)?, what)?, what)
     }
 
     /// Sends a change to a goal, a sprint or the settings, and returns the new
@@ -259,6 +289,15 @@ mod tests {
         assert!(requests[0].contains(r#"{"taskIds":["a"]}"#), "{}", requests[0]);
         assert!(requests[1].starts_with("GET /api/archive "), "{}", requests[1]);
         assert!(requests[2].starts_with("POST /api/archive/restore "), "{}", requests[2]);
+    }
+
+    #[test]
+    fn the_offset_of_a_period_is_escaped() {
+        let (url, requests) = test_server::start(vec![reply("200 OK", "", r#"{ "blocks": [] }"#)]);
+        let blocks = Storage::remote(url).blocks("2026-01-05T00:00:00+01:00", "2026-01-06T00:00:00+01:00").unwrap();
+        assert!(blocks.is_empty());
+        let request = requests.iter().next().unwrap();
+        assert!(request.starts_with("GET /api/blocks?start=2026-01-05T00:00:00%2B01:00&end=2026-01-06T00:00:00%2B01:00 "), "{request}");
     }
 
     #[test]
