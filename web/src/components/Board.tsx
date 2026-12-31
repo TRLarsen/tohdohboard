@@ -28,6 +28,7 @@ import { Swimlane } from './Swimlane';
 import { Task, Context, Column as ColumnType } from '@/types';
 import { TaskCard } from './TaskCard';
 import { TaskModal } from './TaskModal';
+import { BlockModal } from './BlockModal';
 import { ContextModal } from './ContextModal';
 import { ColumnModal } from './ColumnModal';
 import { SaveNotice } from './SaveNotice';
@@ -89,6 +90,9 @@ export const Board: React.FC = () => {
   const [defaultStatus, setDefaultStatus] = useState<string | undefined>(undefined);
   const [defaultContextId, setDefaultContextId] = useState<string | undefined>(undefined);
   
+  // The task to plan time for, after its dialog was closed.
+  const [planningTaskId, setPlanningTaskId] = useState<string | null>(null);
+
   const [isContextModalOpen, setIsContextModalOpen] = useState(false);
   const [selectedContext, setSelectedContext] = useState<Context | undefined>(undefined);
 
@@ -226,7 +230,7 @@ export const Board: React.FC = () => {
     setIsTaskModalOpen(true);
   };
 
-  const handleSaveTask = (fields: TaskFields, inSprint: boolean) => {
+  const handleSaveTask = (fields: TaskFields, inSprint: boolean, thenPlan: boolean) => {
     const isInSprint = (id: string) => !!planning?.sprint?.tasks.some(t => t.taskId === id);
     let id: string;
     if (selectedTask) {
@@ -236,6 +240,7 @@ export const Board: React.FC = () => {
       id = addTask(fields);
     }
     if (inSprint !== isInSprint(id)) setInSprint(id, inSprint);
+    if (thenPlan) setPlanningTaskId(id);
   };
 
   const handleManageContext = (context: Context) => {
@@ -411,6 +416,10 @@ export const Board: React.FC = () => {
         contexts={contexts}
         columns={columns}
       />
+
+      {planningTaskId && (
+        <BlockModal taskId={planningTaskId} tasks={tasks} onOpenTask={handleTaskClick} onClose={() => setPlanningTaskId(null)} />
+      )}
 
       <ContextModal
         key={selectedContext?.id || `new-context-${isContextModalOpen}`}

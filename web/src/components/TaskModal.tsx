@@ -2,15 +2,17 @@
 
 import React, { useState } from 'react';
 import { Task, Column as ColumnType } from '@/types';
-import { X, Trash2, Archive } from 'lucide-react';
+import { X, Trash2, Archive, CalendarPlus } from 'lucide-react';
 import type { TaskFields } from '@/lib/board';
 import { usePlanning } from '@/store/usePlanning';
 import { GoalOptions } from './GoalOptions';
+import { PlannedTimes } from './PlannedTimes';
 
 interface TaskModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSave: (fields: TaskFields, inSprint: boolean) => void;
+  /** With `thenPlan`, the user wants to plan time for the task next. */
+  onSave: (fields: TaskFields, inSprint: boolean, thenPlan: boolean) => void;
   onDelete?: (taskId: string) => void;
   onArchive?: (taskId: string) => void;
   task?: Task;
@@ -53,11 +55,15 @@ export const TaskModal: React.FC<TaskModalProps> = ({
 
   if (!isOpen) return null;
 
+  const save = (thenPlan: boolean) => {
+    if (!title.trim() || !contextId || !status) return;
+    onSave({ title, description, status, contextId, startDate, startTime, dueDate, dueTime, goalId }, inSprint, thenPlan);
+    onClose();
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !contextId || !status) return;
-    onSave({ title, description, status, contextId, startDate, startTime, dueDate, dueTime, goalId }, inSprint);
-    onClose();
+    save(false);
   };
 
   return (
@@ -154,6 +160,18 @@ export const TaskModal: React.FC<TaskModalProps> = ({
               )}
             </div>
           )}
+
+          <div className="space-y-2">
+            {task && <PlannedTimes taskId={task.id} />}
+            <button
+              type="button"
+              onClick={e => { if (e.currentTarget.form?.reportValidity()) save(true); }}
+              className="flex items-center gap-2 px-3 py-2 text-sm font-medium text-neutral-200 bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 rounded-lg transition-colors"
+            >
+              <CalendarPlus size={16} />
+              {task ? 'Save and plan time' : 'Create and plan time'}
+            </button>
+          </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-neutral-800">
             {task ? (

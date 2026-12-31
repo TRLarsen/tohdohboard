@@ -72,6 +72,7 @@ Hold Shift while dragging for finer steps. In the day view that is almost every 
 To plan time:
 
 - Drag a task from the list into the diagram, or click it to type the times. A task can have several entries, and moving them doesn't change the task.
+- Or open a task on the board and choose **Save and plan time**. Its window lists when it is planned in the next eight weeks.
 - Click a free place, or drag over it, to plan something there. On a task's line it is for that task; elsewhere it doesn't have to be for a task.
 - Entries that aren't tasks, such as a class, are in the row **Other plans** and shaded behind the tasks.
 - An entry without a fixed time, such as "Saturday afternoon", fills that part of the day.
