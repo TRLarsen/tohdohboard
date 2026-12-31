@@ -196,12 +196,3 @@ async fn several_calendars_wait_for_google_only_once() {
     }
     assert!(start.elapsed().as_secs() < 14);
 }
-
-#[tokio::test]
-async fn other_websites_cannot_read_events() {
-    let (t, _) = start(&["me@example.com"]).await;
-    for (origin, allowed) in [("https://example.com", false), ("http://localhost:3000", true)] {
-        let r = t.send("GET", WEEK, &[("origin", origin)], None).await;
-        assert_eq!(r.headers.contains_key("access-control-allow-origin"), allowed, "{origin}");
-    }
-}

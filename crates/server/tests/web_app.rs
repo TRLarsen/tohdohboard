@@ -30,6 +30,7 @@ async fn serves_the_page_and_the_api() {
 async fn only_versioned_files_are_cached() {
     let (_web, t) = app_with_web();
     assert_eq!(t.get("/").await.headers["cache-control"], "no-cache");
+    assert_eq!(t.get("/").await.headers["content-security-policy"], "frame-ancestors 'none'");
     let r = t.get("/_next/static/app.js").await;
     assert!(r.headers["cache-control"].to_str().unwrap().contains("immutable"));
     let r = t.get("/_next/static/gone.js").await;

@@ -194,9 +194,7 @@ locations are left out. An event marked as private has no title unless you share
 the calendar as **Make changes and see event details** or higher.
 
 There is no authentication, so everyone who can reach the server can read these
-events. Unlike the rest of the API, browsers don't give them to other websites,
-only to the web app that this server delivers and to `npm run dev` on the same
-computer.
+events.
 
 ## Documentation
 
@@ -209,6 +207,8 @@ cargo doc -p tohdohboard-server --no-deps --document-private-items --open
 ## Security & Firewall Recommendations
 
 TohdohBoard does not have built-in authentication. It is **highly recommended** to only run it within a trusted network like **Tailscale**.
+
+Browsers keep other websites that you have open from using the API. Only the web app that the server delivers and whatever runs on port 3000 of the same machine, meant for `npm run dev`, can use it. This doesn't limit programs such as the CLI, and doesn't stop DNS rebinding, where a website makes its own name point at your server.
 
 To block public access while allowing Tailnet traffic (using `ufw`):
 ```bash
