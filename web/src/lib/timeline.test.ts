@@ -50,6 +50,9 @@ test('the hours stretch for what happens in them', () => {
   // Past midnight, and a night's sleep.
   assert.deepEqual(hours([block(timeOnDay('2026-01-05', '22:00', '01:00'), 'a')]), [8, 24]);
   assert.deepEqual(hours([block(timeOnDay('2026-01-05', '22:00', '06:00'))]), [8, 20]);
+  // From midnight, and until the midnight before the day.
+  assert.deepEqual(hours([block(timeOnDay('2026-01-05', '00:00', '01:00'))]), [0, 20]);
+  assert.deepEqual(hours([], [session('2026-01-04', '23:00', '24:00')]), [8, 20]);
 });
 
 test('hours that are not shown take no room', () => {
