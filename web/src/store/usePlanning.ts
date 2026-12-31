@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { EndSprint, PlanningData } from '@/types';
-import { planningApi, RefusedError } from '@/lib/storage/planningApi';
+import { planningApi } from '@/lib/storage/planningApi';
+import { RefusedError } from '@/lib/storage/request';
 import { useStore } from './useStore';
 
 const CHANGE_FAILED = "Your change to the goals or the sprint couldn't be saved. Check your connection and try again.";

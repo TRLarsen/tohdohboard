@@ -180,6 +180,8 @@ pub struct PlanningSettings {
     pub goal_cap: u32,
     /// Length of a new sprint in days.
     pub sprint_days: u32,
+    /// How many hours to plan in a day at most. Going over it only shows a warning.
+    pub day_hours: u32,
     /// Fields this version does not know about, kept verbatim.
     #[serde(flatten)]
     #[cfg_attr(test, ts(skip))]
@@ -188,7 +190,7 @@ pub struct PlanningSettings {
 
 impl Default for PlanningSettings {
     fn default() -> Self {
-        Self { goal_cap: 3, sprint_days: 14, extra: Map::new() }
+        Self { goal_cap: 3, sprint_days: 14, day_hours: 6, extra: Map::new() }
     }
 }
 
@@ -410,6 +412,10 @@ pub struct SettingsChanges {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub sprint_days: Option<u32>,
+    /// See `PlanningSettings`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub day_hours: Option<u32>,
 }
 
 #[cfg(test)]

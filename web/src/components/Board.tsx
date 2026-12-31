@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import {
   DndContext,
   DragOverlay,
@@ -32,7 +33,24 @@ import { ColumnModal } from './ColumnModal';
 import { SaveNotice } from './SaveNotice';
 import { ArchiveModal } from './ArchiveModal';
 import { PlanningPanel } from './PlanningPanel';
-import { Plus, LayoutGrid, Settings, X, Columns, Archive } from 'lucide-react';
+import { Plus, LayoutGrid, Settings, X, Columns, Archive, CalendarDays } from 'lucide-react';
+
+// The calendar library is large, so it loads when the calendar is first opened.
+const CalendarView = dynamic(() => import('./CalendarView').then(m => m.CalendarView), {
+  ssr: false,
+  loading: () => <p className="py-20 text-center text-neutral-500">Loading the calendar...</p>,
+});
+
+// Whether the board or the calendar was open last is remembered on this device.
+const VIEW_KEY = 'tohdohboard-view';
+
+function readShowsCalendar(): boolean {
+  try {
+    return typeof window !== 'undefined' && localStorage.getItem(VIEW_KEY) === 'calendar';
+  } catch {
+    return false;
+  }
+}
 
 export const Board: React.FC = () => {
   const { 
@@ -62,6 +80,7 @@ export const Board: React.FC = () => {
   } = useStore();
   const { planning, sprintOnly, load: loadPlanning, setInSprint } = usePlanning();
 
+  const [showsCalendar, setShowsCalendar] = useState(readShowsCalendar);
   const [activeTask, setActiveTask] = useState<Task | null>(null);
   const [activeSwimlane, setActiveSwimlane] = useState<Context | null>(null);
   
@@ -121,6 +140,16 @@ export const Board: React.FC = () => {
 
   const sprintTaskIds = sprintOnly && planning?.sprint && new Set(planning.sprint.tasks.map(t => t.taskId));
   const visibleTasks = sprintTaskIds ? tasks.filter(t => sprintTaskIds.has(t.id)) : tasks;
+
+  const show = (view: 'board' | 'calendar') => {
+    setShowsCalendar(view === 'calendar');
+    setEditMode(false);
+    try {
+      localStorage.setItem(VIEW_KEY, view);
+    } catch {
+      // Storage unavailable (e.g. private mode): keep the in-memory state only.
+    }
+  };
 
   const handleDragStart = (event: DragStartEvent) => {
     const { active } = event;
@@ -235,13 +264,30 @@ export const Board: React.FC = () => {
         </div>
         
         <div className="flex flex-wrap gap-2 md:gap-4">
-          <button
+          <div role="group" aria-label="View" className="flex p-1 bg-neutral-900 border border-neutral-700 rounded-lg">
+            {([['board', 'Board', LayoutGrid], ['calendar', 'Calendar', CalendarDays]] as const).map(([view, name, Icon]) => {
+              const active = (view === 'calendar') === showsCalendar;
+              return (
+                <button
+                  key={view}
+                  onClick={() => show(view)}
+                  aria-pressed={active}
+                  className={`flex items-center gap-2 px-3 py-1.5 md:py-1 text-sm font-semibold rounded-md transition-colors ${active ? 'bg-neutral-700 text-neutral-100' : 'text-neutral-400 hover:text-neutral-200'}`}
+                >
+                  <Icon size={16} />
+                  {name}
+                </button>
+              );
+            })}
+          </div>
+
+          {!showsCalendar && <button
             onClick={() => setEditMode(!editMode)}
             className={`flex items-center justify-center gap-2 px-4 py-2.5 md:py-2 whitespace-nowrap text-sm font-semibold rounded-lg border transition-all ${editMode ? 'bg-amber-600/20 border-amber-600 text-amber-500 hover:bg-amber-600/30' : 'bg-neutral-800 hover:bg-neutral-700 text-neutral-200 border-neutral-700'}`}
           >
             {editMode ? <X size={16} /> : <Settings size={16} />}
             {editMode ? 'Exit Edit Mode' : 'Edit Mode'}
-          </button>
+          </button>}
 
           {editMode && (
             <button
@@ -255,7 +301,7 @@ export const Board: React.FC = () => {
 
           {!editMode && (
             <>
-              <button
+              {!showsCalendar && <button
                 onClick={() => {
                   setSelectedContext(undefined);
                   setIsContextModalOpen(true);
@@ -264,7 +310,7 @@ export const Board: React.FC = () => {
               >
                 <Plus size={16} />
                 Add Swimlane
-              </button>
+              </button>}
 
               <button
                 onClick={() => setArchiveOpen(true)}
@@ -291,9 +337,9 @@ export const Board: React.FC = () => {
         </div>
       </header>
 
-      {!editMode && <PlanningPanel />}
+      {!editMode && !showsCalendar && <PlanningPanel />}
 
-      <DndContext
+      {showsCalendar ? <CalendarView tasks={visibleTasks} onOpenTask={handleTaskClick} /> : <DndContext
         sensors={sensors}
         collisionDetection={closestCorners}
         onDragStart={handleDragStart}
@@ -350,7 +396,7 @@ export const Board: React.FC = () => {
             </div>
           ) : null}
         </DragOverlay>
-      </DndContext>
+      </DndContext>}
 
       <TaskModal
         key={selectedTask?.id || `new-task-${defaultStatus || 'none'}-${defaultContextId || 'none'}-${isTaskModalOpen}`}

@@ -57,7 +57,7 @@ impl Default for Planning {
 /// Why a request was turned down. The text is meant for the user.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refusal {
-    /// The goal, log entry or sprint does not exist.
+    /// The goal, log entry, sprint or time block does not exist.
     NotFound(String),
     /// The request breaks a rule.
     Invalid(String),
@@ -516,6 +516,12 @@ pub fn change_settings(planning: &mut Planning, changes: SettingsChanges) -> Res
         }
         planning.settings.sprint_days = days;
     }
+    if let Some(hours) = changes.day_hours {
+        if !(1..=24).contains(&hours) {
+            return invalid("The hours to plan in a day must be between 1 and 24.");
+        }
+        planning.settings.day_hours = hours;
+    }
     Ok(())
 }
 
@@ -542,12 +548,12 @@ fn sprint_task(id: &str, now: DateTime<Utc>) -> SprintTask {
     }
 }
 
-fn new_id() -> String {
+pub(crate) fn new_id() -> String {
     Uuid::new_v4().to_string()
 }
 
 /// Parses `YYYY-MM-DD`, and nothing looser: clients compare dates as text.
-fn parse_date(text: &str) -> Result<NaiveDate> {
+pub(crate) fn parse_date(text: &str) -> Result<NaiveDate> {
     match NaiveDate::parse_from_str(text, "%Y-%m-%d") {
         Ok(date) if date.to_string() == text => Ok(date),
         _ => invalid(format!("'{text}' is not a date in the form YYYY-MM-DD.")),

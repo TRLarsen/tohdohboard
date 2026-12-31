@@ -31,7 +31,7 @@ Goals are pinned above the board.
 - Progress counts towards a number if the goal has one (14 of 60 homes), else the smaller goals that are done, else the linked tasks that are done.
 - Set a goal's state to **Later** to take it off the board without losing it.
 
-With more than three active goals the app suggests setting one aside. The settings button next to the goals changes that number and the length of a sprint.
+With more than three active goals the app suggests setting one aside. The settings button next to the goals changes that number, the length of a sprint and the hours to plan per day.
 
 ## Sprints
 
@@ -39,6 +39,18 @@ A sprint is a fixed period, two weeks by default, with the tasks you choose for 
 
 - The round arrow on a card adds the task to the sprint or takes it out. **Only this sprint** hides all other tasks on this device.
 - **End sprint** asks what to do with each unfinished task: carry it over, put it back on the board, or drop it. Dropped tasks go to the archive. A card shows how often it was carried over.
+
+## Calendar
+
+**Calendar** at the top shows the days instead of the board: one day, three days, the work week, the week or the month.
+
+- Drag a task into the calendar to set time aside for it, or click it to type the times. A task can have several entries, and moving them doesn't change the task.
+- Click a free slot, or drag over several, to plan something. It doesn't have to be a task.
+- The **Loose** row is for plans without a fixed time, such as "Saturday afternoon".
+- Drag an entry to move it, drag its lower edge to change its length, and click it for the rest. On a phone, tap instead, or press and hold before you drag.
+- Each day shows the hours planned for tasks. Above six hours the app suggests leaving some room.
+
+The calendar uses the time zone of your device.
 
 ## Running the Web App
 
