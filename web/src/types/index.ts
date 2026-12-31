@@ -908,3 +908,52 @@ start?: string,
  * End, as RFC 3339 with an offset.
  */
 end?: string, };
+
+/**
+ * Body of `PUT /api/tasks/{id}/repeat`.
+ */
+export type NewTaskRepeat = { 
+/**
+ * The days on which a new card comes.
+ */
+repeat: Repeat, 
+/**
+ * The time zone in which those days begin, such as `America/Denver`.
+ */
+timeZone: string, 
+/**
+ * Whether later cards get the dates that the card has now, if it already
+ * repeats. Otherwise they keep theirs, so one card can be postponed.
+ */
+moveDates?: boolean, };
+
+/**
+ * A task that comes back as a new card.
+ */
+export type TaskRepeat = { 
+/**
+ * The newest card. It may have been archived or deleted since.
+ */
+taskId: string, 
+/**
+ * The days on which a new card comes.
+ */
+repeat: Repeat, 
+/**
+ * The day of the next card, as `YYYY-MM-DD`. The card comes later if the
+ * newest one isn't done by then.
+ */
+nextDate: string, 
+/**
+ * The due date that the next card gets if it comes on `nextDate`.
+ */
+nextDueDate?: string, };
+
+/**
+ * Reply to `GET /api/repeats`, and to each change of a repeat.
+ */
+export type RepeatsData = { 
+/**
+ * The tasks that repeat, in the order in which that was set.
+ */
+repeats: Array<TaskRepeat>, };

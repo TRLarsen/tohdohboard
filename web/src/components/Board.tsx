@@ -23,6 +23,7 @@ import {
 } from '@dnd-kit/sortable';
 import { useStore } from '@/store/useStore';
 import { usePlanning } from '@/store/usePlanning';
+import { useRepeats, type RepeatChange } from '@/store/useRepeats';
 import { withFields, type TaskFields } from '@/lib/board';
 import { Swimlane } from './Swimlane';
 import { Task, Context, Column as ColumnType } from '@/types';
@@ -80,6 +81,7 @@ export const Board: React.FC = () => {
     serverChanges
   } = useStore();
   const { planning, sprintOnly, load: loadPlanning, setInSprint } = usePlanning();
+  const { load: loadRepeats, setRepeat } = useRepeats();
 
   const [showsCalendar, setShowsCalendar] = useState(readShowsCalendar);
   const [activeTask, setActiveTask] = useState<Task | null>(null);
@@ -113,10 +115,11 @@ export const Board: React.FC = () => {
     loadData();
   }, [loadData]);
 
-  // The server works out progress from the tasks, so ask again whenever its board has changed.
+  // The server works out progress from the tasks, and adds the next card of a repeating one, so ask again whenever its board has changed.
   useEffect(() => {
     loadPlanning();
-  }, [loadPlanning, serverChanges]);
+    loadRepeats();
+  }, [loadPlanning, loadRepeats, serverChanges]);
 
   // Show changes from other devices when the user comes back. Switching tabs changes the
   // visibility, switching windows only the focus.
@@ -125,6 +128,7 @@ export const Board: React.FC = () => {
       if (document.visibilityState !== 'visible') return;
       refresh();
       loadPlanning();
+      loadRepeats();
     };
     document.addEventListener('visibilitychange', onReturn);
     window.addEventListener('focus', onReturn);
@@ -132,7 +136,7 @@ export const Board: React.FC = () => {
       document.removeEventListener('visibilitychange', onReturn);
       window.removeEventListener('focus', onReturn);
     };
-  }, [refresh, loadPlanning]);
+  }, [refresh, loadPlanning, loadRepeats]);
 
   if (loading) {
     return (
@@ -230,7 +234,7 @@ export const Board: React.FC = () => {
     setIsTaskModalOpen(true);
   };
 
-  const handleSaveTask = (fields: TaskFields, inSprint: boolean, thenPlan: boolean) => {
+  const handleSaveTask = (fields: TaskFields, inSprint: boolean, thenPlan: boolean, repeat?: RepeatChange | null) => {
     const isInSprint = (id: string) => !!planning?.sprint?.tasks.some(t => t.taskId === id);
     let id: string;
     if (selectedTask) {
@@ -240,6 +244,7 @@ export const Board: React.FC = () => {
       id = addTask(fields);
     }
     if (inSprint !== isInSprint(id)) setInSprint(id, inSprint);
+    if (repeat !== undefined) setRepeat(id, repeat);
     if (thenPlan) setPlanningTaskId(id);
   };
 
@@ -404,7 +409,8 @@ export const Board: React.FC = () => {
       </DndContext>}
 
       <TaskModal
-        key={selectedTask?.id || `new-task-${defaultStatus || 'none'}-${defaultContextId || 'none'}-${isTaskModalOpen}`}
+        // Opening it again starts from the task as it is then.
+        key={`${selectedTask?.id ?? `new-${defaultStatus}-${defaultContextId}`}-${isTaskModalOpen}`}
         isOpen={isTaskModalOpen}
         onClose={() => setIsTaskModalOpen(false)}
         onSave={handleSaveTask}

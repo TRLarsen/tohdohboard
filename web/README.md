@@ -87,6 +87,17 @@ To correct worked time, use a view of up to three days:
 
 On a phone, tap a task in the list to plan it; dragging scrolls the list. The calendar uses the time zone of your device.
 
+## Repeating tasks
+
+A task such as a weekly report can come back as a new card. In its window, turn on **Add a new card every week** and choose the days. Cards that repeat have a small arrow sign.
+
+- The new card comes on the chosen day, in the first column, with the title, description, swimlane and goal of the last card. Its dates move along: with a new card every Monday and a due date on Friday, the next card is due the next Friday.
+- There is never more than one unfinished card. If last week's report isn't done, this week's card comes as soon as it is. Days you missed don't get cards of their own. If you reopen an old card after the next one has come, both stay.
+- Changing a card's title or description also changes the later ones. Changing its dates only postpones that card, unless you also choose **Move the dates of later cards too**.
+- Deleting or archiving a card skips only that one. To stop, turn the choice off in the newest one.
+- If the last card was in a sprint, the new one joins the current sprint. Planned time that repeats goes on with the new card.
+- New cards are added when TohdohBoard is opened, on any device.
+
 ## Running the Web App
 
 For everyday use, the server delivers the web app; see [Deployment](#deployment). While changing the app, install the dependencies and run the development server from this directory (`web/`):

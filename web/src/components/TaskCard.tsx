@@ -4,11 +4,12 @@ import React from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { Task } from '@/types';
-import { MoreVertical, Clock, CalendarDays, Target, IterationCw } from 'lucide-react';
+import { MoreVertical, Clock, CalendarDays, Target, IterationCw, Repeat } from 'lucide-react';
 import { doneColumnId, formatDueDate } from '@/lib/board';
 import { isLate } from '@/lib/timeline';
 import { useStore } from '@/store/useStore';
 import { usePlanning } from '@/store/usePlanning';
+import { useRepeats } from '@/store/useRepeats';
 
 interface TaskCardProps {
   task: Task;
@@ -22,6 +23,7 @@ export const TaskCard: React.FC<TaskCardProps> = ({ task, onClick }) => {
   const goal = task.goalId ? planning?.goals.find(g => g.id === task.goalId) : undefined;
   const sprint = planning?.sprint;
   const inSprint = !!sprint?.tasks.some(t => t.taskId === task.id);
+  const repeats = useRepeats(s => !!s.repeats?.some(r => r.taskId === task.id));
   const carried = sprint?.carried[task.id];
   const {
     attributes,
@@ -99,6 +101,11 @@ export const TaskCard: React.FC<TaskCardProps> = ({ task, onClick }) => {
           {!!carried && (
             <span title={`Carried over from ${carried} earlier ${carried === 1 ? 'sprint' : 'sprints'}`} className="px-1.5 py-0.5 rounded border border-amber-800 bg-amber-950/60 text-[10px] font-medium text-amber-300 whitespace-nowrap">
               Carried {carried}×
+            </span>
+          )}
+          {repeats && (
+            <span role="img" aria-label="Comes back as a new card" title="Comes back as a new card" className="text-neutral-400">
+              <Repeat size={12} />
             </span>
           )}
           {task.dueDate && (

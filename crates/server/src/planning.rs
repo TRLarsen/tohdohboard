@@ -436,6 +436,17 @@ pub fn add_to_sprint(
     Ok(())
 }
 
+/// Puts the next card of a repeating task into the open sprint, if the card
+/// before it was in this or an earlier one. Returns whether it did.
+pub fn follow_in_sprint(planning: &mut Planning, old_task: &str, new_task: &str, now: DateTime<Utc>) -> bool {
+    let has = |sprint: &Sprint, id| sprint.tasks.iter().any(|t| t.task_id == id);
+    let was_planned = planning.sprints.iter().any(|s| has(s, old_task));
+    let open = planning.sprints.iter_mut().find(|s| s.ended_at.is_none() && !has(s, new_task));
+    let Some(sprint) = open.filter(|_| was_planned) else { return false };
+    sprint.tasks.push(sprint_task(new_task, now));
+    true
+}
+
 /// Takes tasks out of the open sprint. They stay on the board.
 pub fn remove_from_sprint(planning: &mut Planning, id: &str, ids: &[String]) -> Result<()> {
     open_sprint_mut(planning, id)?
