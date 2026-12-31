@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { Repeat, RepeatsData, TaskRepeat } from '@/types';
+import type { NewTaskRepeat, RepeatsData, TaskRepeat } from '@/types';
 import { repeatsApi } from '@/lib/storage/repeatsApi';
 import { RefusedError } from '@/lib/storage/request';
 import { useStore } from './useStore';
@@ -9,12 +9,14 @@ const CHANGE_FAILED = "How this task repeats couldn't be saved. Check your conne
 // Requests run one at a time. Otherwise an older answer could arrive last and replace a newer one.
 let lastRequest: Promise<unknown> = Promise.resolve();
 
+export type RepeatChange = Omit<NewTaskRepeat, 'timeZone'>;
+
 interface RepeatsState {
   /** Null until loaded, and with servers that don't have repeating tasks yet. */
   repeats: TaskRepeat[] | null;
   load: () => Promise<void>;
   /** Makes a task repeat. Null stops it. */
-  setRepeat: (taskId: string, repeat: Repeat | null) => Promise<void>;
+  setRepeat: (taskId: string, change: RepeatChange | null) => Promise<void>;
 }
 
 export const useRepeats = create<RepeatsState>((set, get) => {
@@ -39,9 +41,9 @@ export const useRepeats = create<RepeatsState>((set, get) => {
       if (get().repeats?.some(r => !tasks.some(t => t.id === r.taskId))) await refresh();
     },
 
-    setRepeat: async (taskId, repeat) => {
+    setRepeat: async (taskId, change) => {
       const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
-      const send = () => (repeat ? repeatsApi.set(taskId, { repeat, timeZone }) : repeatsApi.stop(taskId));
+      const send = () => (change ? repeatsApi.set(taskId, { ...change, timeZone }) : repeatsApi.stop(taskId));
       try {
         // The server needs the task's latest dates.
         await useStore.getState().changeOnServer(() => run(send));

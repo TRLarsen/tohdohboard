@@ -30,8 +30,9 @@ TOHDOH_CONFIG=./config.toml cargo run -p tohdohboard-server
 
 If `data.json`, `archive.json`, `planning.json`, `blocks.json` or `worked.json` exists but is not valid JSON, the server
 answers `500` instead of serving an empty board, so no client overwrites the
-damaged file. Repair or move it aside to recover. With a damaged `repeats.json`, the board still
-works, but no new cards of repeating tasks come. Files are written atomically (temporary file + rename).
+damaged file. Repair or move it aside to recover. `repeats.json` is
+an exception: if it is damaged, the board still works, but no new cards of
+repeating tasks come. Files are written atomically (temporary file + rename).
 
 ## Web app
 
@@ -176,8 +177,9 @@ A task can come back as a new card, such as a weekly report. This is stored in
 when its day has come and the card before it is done, archived or deleted.
 `taskId` is always the newest card, which gets the repeat from the one before it.
 "Done" is the `done_column` of the `[archive]` section. The start and due dates
-are taken from the card when the repeat is set, and keep their distance to the
-repeat day; `PUT` again to use changed ones.
+are taken from the card when the repeat is first set. Later changes to the card's
+dates only count for that card, unless a `PUT` has `"moveDates": true`. A request
+about an older card of the same task changes the repeat too.
 
 ## Documentation
 

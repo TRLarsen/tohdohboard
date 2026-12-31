@@ -920,7 +920,12 @@ repeat: Repeat,
 /**
  * The time zone in which those days begin, such as `America/Denver`.
  */
-timeZone: string, };
+timeZone: string, 
+/**
+ * Whether later cards get the dates that the card has now, if it already
+ * repeats. Otherwise they keep theirs, so one card can be postponed.
+ */
+moveDates?: boolean, };
 
 /**
  * A task that comes back as a new card.

@@ -23,10 +23,10 @@ import {
 } from '@dnd-kit/sortable';
 import { useStore } from '@/store/useStore';
 import { usePlanning } from '@/store/usePlanning';
-import { useRepeats } from '@/store/useRepeats';
+import { useRepeats, type RepeatChange } from '@/store/useRepeats';
 import { withFields, type TaskFields } from '@/lib/board';
 import { Swimlane } from './Swimlane';
-import { Repeat, Task, Context, Column as ColumnType } from '@/types';
+import { Task, Context, Column as ColumnType } from '@/types';
 import { TaskCard } from './TaskCard';
 import { TaskModal } from './TaskModal';
 import { BlockModal } from './BlockModal';
@@ -234,7 +234,7 @@ export const Board: React.FC = () => {
     setIsTaskModalOpen(true);
   };
 
-  const handleSaveTask = (fields: TaskFields, inSprint: boolean, thenPlan: boolean, repeat?: Repeat | null) => {
+  const handleSaveTask = (fields: TaskFields, inSprint: boolean, thenPlan: boolean, repeat?: RepeatChange | null) => {
     const isInSprint = (id: string) => !!planning?.sprint?.tasks.some(t => t.taskId === id);
     let id: string;
     if (selectedTask) {

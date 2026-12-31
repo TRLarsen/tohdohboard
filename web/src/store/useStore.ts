@@ -120,7 +120,7 @@ export const useStore = create<BoardState>((set, get) => ({
     set({ loading: true });
     try {
       synced = sorted(await storageProvider.getData());
-      set({ ...shown(synced), loading: false });
+      set({ ...shown(synced), loading: false, serverChanges: get().serverChanges + 1 });
     } catch (error) {
       console.error('Failed to load data from server, falling back to empty state', error);
       set({ loading: false });

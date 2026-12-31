@@ -43,6 +43,10 @@ impl Default for Repeats {
 pub struct Series {
     /// The newest card.
     pub task_id: String,
+    /// The cards before it. A request about one of them is about this series: the
+    /// client may not know yet that a new card has come.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub old_task_ids: Vec<String>,
     /// The id that the next card gets. It is chosen in advance, so that a crash
     /// between two file writes can't lead to the same card twice.
     pub next_task_id: String,
@@ -64,6 +68,12 @@ pub struct Series {
     /// Fields this version does not know about, kept verbatim.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
+}
+
+impl Series {
+    fn has(&self, id: &str) -> bool {
+        self.task_id == id || self.old_task_ids.iter().any(|old| old == id)
+    }
 }
 
 /// A start or due date, counted from the repeat day.
@@ -141,47 +151,58 @@ pub fn set(repeats: &mut Repeats, id: &str, new: NewTaskRepeat, board: &Value, n
     let Some(task) = find_task(board, id) else {
         return Err(Refusal::NotFound("This task is no longer on the board.".into()));
     };
-    let NewTaskRepeat { mut repeat, time_zone } = new;
+    let NewTaskRepeat { mut repeat, time_zone, move_dates } = new;
     repeat.days.sort_unstable();
     repeat.days.dedup();
     if let Some(until) = &repeat.until {
         parse_date(until)?;
     }
     let today = today_in(&time_zone, now)?;
-    let date = |field| text(task, field).and_then(|d| parse_date(d).ok());
-    let (start, due) = (date("startDate"), date("dueDate"));
-    let from = start.or(due).unwrap_or(today);
-    let (Some(own_day), Some(day)) = (last_day(&repeat, from), last_day(&repeat, from.max(today))) else {
+    let stored = repeats.series.iter().position(|s| s.has(id));
+
+    let on_card = |date, time| Some((parse_date(text(task, date)?).ok()?, text(task, time).map(str::to_owned)));
+    let (start, due, earliest) = match stored.map(|index| &repeats.series[index]) {
+        // The dates that the newest card got when it came.
+        Some(series) if !move_dates => {
+            let day = parse_date(&series.day)?;
+            let planned = |m: &Option<Moment>| Some((date_of(m, day)?, m.as_ref()?.time.clone()));
+            (planned(&series.start), planned(&series.due), day)
+        }
+        _ => (on_card("startDate", "startTime"), on_card("dueDate", "dueTime"), today),
+    };
+    let from = start.as_ref().or(due.as_ref()).map_or(earliest, |(date, _)| *date);
+    let (Some(own_day), Some(day)) = (last_day(&repeat, from), last_day(&repeat, from.max(earliest))) else {
         return invalid("Choose the days on which a new card comes.");
     };
     if next_day(&repeat, day).is_none() {
         return invalid("No new card would come before the last day.");
     }
-    let moment = |date: Option<NaiveDate>, time| {
-        date.map(|d| Moment { days_later: (d - own_day).num_days(), time: text(task, time).map(str::to_owned) })
-    };
-    let (start, due) = (moment(start, "startTime"), moment(due, "dueTime"));
-    let (day, template) = (day.to_string(), template_of(task));
-    match repeats.series.iter_mut().find(|s| s.task_id == id) {
-        Some(old) => *old = Series { repeat, time_zone, day, start, due, template, ..old.clone() },
+    let moment = |(date, time): (NaiveDate, _)| Moment { days_later: (date - own_day).num_days(), time };
+    let (start, due, day) = (start.map(moment), due.map(moment), day.to_string());
+    match stored {
+        Some(index) => {
+            let old = &mut repeats.series[index];
+            *old = Series { repeat, time_zone, day, start, due, ..old.clone() };
+        }
         None => repeats.series.push(Series {
             task_id: id.to_owned(),
+            old_task_ids: Vec::new(),
             next_task_id: new_id(),
             repeat,
             time_zone,
             day,
             start,
             due,
-            template,
+            template: template_of(task),
             extra: Map::new(),
         }),
     }
     Ok(())
 }
 
-/// Stops a task from repeating. Its card stays.
+/// Stops a task from repeating. Its cards stay.
 pub fn stop(repeats: &mut Repeats, id: &str) {
-    repeats.series.retain(|s| s.task_id != id);
+    repeats.series.retain(|s| !s.has(id));
 }
 
 /// Takes over changes to the cards on `board`, such as a new title, for the next
@@ -208,7 +229,7 @@ pub fn add_due(repeats: &mut Repeats, board: &mut Value, done_column: &str, now:
     let mut added = Vec::new();
     let Some(column) = first_column(board) else { return added };
     repeats.series.retain_mut(|series| {
-        if find_task(board, &series.task_id).is_some_and(|t| text(t, "status") != Some(done_column)) {
+        if find_task(board, &series.task_id).is_some_and(|t| is_open(t, board, done_column)) {
             return true;
         }
         let Some((day, today)) = due_day(series, now) else { return true };
@@ -223,11 +244,19 @@ pub fn add_due(repeats: &mut Repeats, board: &mut Value, done_column: &str, now:
         }
         let id = std::mem::replace(&mut series.next_task_id, new_id());
         let old_id = std::mem::replace(&mut series.task_id, id.clone());
+        series.old_task_ids.push(old_id.clone());
         series.day = day.to_string();
         added.push(NewCard { old_id, id, today });
         next_day(&series.repeat, day).is_some()
     });
     added
+}
+
+/// Whether a card still has to be done. One whose column was deleted can't be seen
+/// any more.
+fn is_open(task: &Value, board: &Value, done_column: &str) -> bool {
+    let status = text(task, "status");
+    status != Some(done_column) && list(board, "columns").iter().any(|c| text(c, "id") == status)
 }
 
 /// The last repeat day until today, if there was one since the newest card's.
@@ -254,7 +283,7 @@ fn new_task(series: &Series, day: NaiveDate, column: &str, now: DateTime<Utc>) -
         [(&series.start, "startDate", "startTime"), (&series.due, "dueDate", "dueTime")]
     {
         let Some(date) = date_of(moment, day) else { continue };
-        set(date_field, date);
+        set(date_field, date.to_string());
         if let Some(time) = moment.as_ref().and_then(|m| m.time.clone()) {
             set(time_field, time);
         }
@@ -262,14 +291,14 @@ fn new_task(series: &Series, day: NaiveDate, column: &str, now: DateTime<Utc>) -
     Value::Object(task)
 }
 
-fn date_of(moment: &Option<Moment>, day: NaiveDate) -> Option<String> {
+fn date_of(moment: &Option<Moment>, day: NaiveDate) -> Option<NaiveDate> {
     let later = Duration::try_days(moment.as_ref()?.days_later)?;
-    Some(day.checked_add_signed(later)?.to_string())
+    day.checked_add_signed(later)
 }
 
 /// The id of the column that is shown first.
 fn first_column(board: &Value) -> Option<String> {
-    let position = |c: &Value| c.get("position").and_then(Value::as_f64).unwrap_or(f64::MAX);
+    let position = |c: &Value| c.get("position").and_then(Value::as_f64).unwrap_or(0.0);
     let first = list(board, "columns").iter().min_by(|a, b| position(a).total_cmp(&position(b)))?;
     text(first, "id").map(str::to_owned)
 }
@@ -282,7 +311,7 @@ pub fn overview(repeats: &Repeats) -> RepeatsData {
             task_id: series.task_id.clone(),
             repeat: series.repeat.clone(),
             next_date: next.to_string(),
-            next_due_date: date_of(&series.due, next),
+            next_due_date: date_of(&series.due, next).map(|d| d.to_string()),
         })
     };
     RepeatsData { repeats: repeats.series.iter().filter_map(shown).collect() }
@@ -437,6 +466,48 @@ mod tests {
         let mut add_at = |time: &str| add_due(&mut repeats, &mut board, "done", time.parse().unwrap()).len();
         assert_eq!(add_at("2026-01-12T06:59:00Z"), 0);
         assert_eq!(add_at("2026-01-12T07:00:00Z"), 1);
+    }
+
+    #[test]
+    fn a_change_that_names_an_older_card_changes_the_same_series() {
+        let mut board = board(report());
+        board["tasks"][0]["status"] = json!("done");
+        let mut repeats = set_on(&board, mondays(), "2026-01-07");
+        let id = add_due(&mut repeats, &mut board, "done", at("2026-01-13")).remove(0).id;
+        set(&mut repeats, "a", on(json!({ "days": ["mon"], "until": "2026-03-01" })), &board, at("2026-01-13")).unwrap();
+        assert_eq!((repeats.series.len(), &repeats.series[0].task_id), (1, &id));
+        assert_eq!(next(&repeats), ("2026-01-19".into(), Some("2026-01-23".into())));
+        stop(&mut repeats, "a");
+        assert!(repeats.series.is_empty());
+    }
+
+    #[test]
+    fn a_change_keeps_the_dates_of_later_cards_unless_asked_to_move_them() {
+        let mut board = board(report());
+        let mut repeats = set_on(&board, mondays(), "2026-01-07");
+        // This card alone is postponed by a week and two days.
+        board["tasks"][0]["startDate"] = json!("2026-01-15");
+        board["tasks"][0]["dueDate"] = json!("2026-01-18");
+        let mut change = |new| {
+            set(&mut repeats, "a", new, &board, at("2026-01-14")).unwrap();
+            next(&repeats)
+        };
+        assert_eq!(change(on(json!({ "days": ["mon"], "until": "2026-03-01" }))), ("2026-01-12".into(), Some("2026-01-16".into())));
+        // Another day for new cards doesn't change the day they are due.
+        assert_eq!(change(on(json!({ "days": ["tue"] }))), ("2026-01-13".into(), Some("2026-01-16".into())));
+        assert_eq!(change(mondays()), ("2026-01-12".into(), Some("2026-01-16".into())));
+        let moved = NewTaskRepeat { move_dates: true, ..mondays() };
+        assert_eq!(change(moved), ("2026-01-19".into(), Some("2026-01-25".into())));
+    }
+
+    #[test]
+    fn a_card_in_a_deleted_column_does_not_hold_up_the_next() {
+        let mut board = board(report());
+        let mut repeats = set_on(&board, mondays(), "2026-01-07");
+        board["tasks"][0]["status"] = json!("gone");
+        board["columns"] = json!([{ "id": "new" }, { "id": "done", "position": 1 }]);
+        assert_eq!(add_due(&mut repeats, &mut board, "done", at("2026-01-12")).len(), 1);
+        assert_eq!(board["tasks"][1]["status"], "new");
     }
 
     #[test]

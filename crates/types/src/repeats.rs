@@ -13,6 +13,11 @@ pub struct NewTaskRepeat {
     pub repeat: Repeat,
     /// The time zone in which those days begin, such as `America/Denver`.
     pub time_zone: String,
+    /// Whether later cards get the dates that the card has now, if it already
+    /// repeats. Otherwise they keep theirs, so one card can be postponed.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional, as = "Option<bool>"))]
+    pub move_dates: bool,
 }
 
 /// A task that comes back as a new card.

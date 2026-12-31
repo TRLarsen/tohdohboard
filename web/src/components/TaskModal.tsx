@@ -1,11 +1,11 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Repeat, Task, Column as ColumnType } from '@/types';
+import { Task, Column as ColumnType } from '@/types';
 import { X, Trash2, Archive, CalendarPlus } from 'lucide-react';
 import type { TaskFields } from '@/lib/board';
 import { usePlanning } from '@/store/usePlanning';
-import { useRepeats } from '@/store/useRepeats';
+import { useRepeats, type RepeatChange } from '@/store/useRepeats';
 import { GoalOptions } from './GoalOptions';
 import { PlannedTimes } from './PlannedTimes';
 import { choiceOf, chosenDays, RepeatFields } from './RepeatFields';
@@ -17,7 +17,7 @@ interface TaskModalProps {
    * With `thenPlan`, the user wants to plan time for the task next. `repeat` is undefined if it
    * didn't change, and null if the task no longer repeats.
    */
-  onSave: (fields: TaskFields, inSprint: boolean, thenPlan: boolean, repeat?: Repeat | null) => void;
+  onSave: (fields: TaskFields, inSprint: boolean, thenPlan: boolean, repeat?: RepeatChange | null) => void;
   onDelete?: (taskId: string) => void;
   onArchive?: (taskId: string) => void;
   task?: Task;
@@ -67,13 +67,14 @@ export const TaskModal: React.FC<TaskModalProps> = ({
 
   if (!isOpen) return null;
 
-  const repeatChange = (): Repeat | null | undefined => {
+  const repeatChange = (): RepeatChange | null | undefined => {
     if (!repeat.on) return stored ? null : undefined;
     const days = chosenDays(repeat, startDate);
     const isSame = stored && days.length === stored.repeat.days.length && days.every(d => stored.repeat.days.includes(d))
       && repeat.until === (stored.repeat.until ?? '');
-    if (isSame && !(hasNewDates && repeat.movesDates)) return undefined;
-    return { ...stored?.repeat, days, until: repeat.until || undefined };
+    const moveDates = hasNewDates && repeat.movesDates;
+    if (isSame && !moveDates) return undefined;
+    return { repeat: { ...stored?.repeat, days, until: repeat.until || undefined }, moveDates };
   };
 
   const save = (thenPlan: boolean) => {
