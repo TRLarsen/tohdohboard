@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { Task, TimeBlock, WorkSession } from '@/types';
 import { dateText, localDate, looseTime, timeOnDay, toRfc3339 } from './calendar.ts';
 import {
-  countedMinutes, deadlineOf, isLate, currentTask, daysOf, draggedEnd, draggedTime, dueText, durationText, isSplit, levels, minutesOver, position, rowsFor, scaleFor, selectedTime, snapFor, snapForEnd, step, workedParts, type Row,
+  countedMinutes, deadlineOf, isLate, currentTask, daysOf, defaultLanes, draggedEnd, draggedTime, dueText, durationText, isSplit, levels, minutesOver, position, rowsFor, scaleFor, selectedTime, snapFor, snapForEnd, step, workedParts, type Row,
 } from './timeline.ts';
 
 process.env.TZ = 'America/Denver';
@@ -183,4 +183,13 @@ test('the current task is the one that came to the column for work last', () => 
   assert.equal(currentTask(tasks, [ongoing('a', '09:00'), ongoing('b', '10:00')], 'doing')?.id, 'b');
   assert.equal(currentTask([...tasks, task('d', { status: 'doing', updatedAt: '2026-01-05' })], [], 'doing')?.id, 'd');
   assert.equal(currentTask(tasks, [], 'review'), undefined);
+});
+
+test('the swimlanes of the current task and of the focus are unfolded, or else the fullest', () => {
+  const lanes = [{ id: 'a', count: 1 }, { id: 'b', count: 3 }, { id: 'c', count: 3 }, { id: 'empty', count: 0 }];
+  assert.deepEqual(defaultLanes(lanes, 'a', []), ['a']);
+  assert.deepEqual(defaultLanes(lanes, 'c', ['a', 'c', 'empty']), ['a', 'c']);
+  assert.deepEqual(defaultLanes(lanes, undefined, ['a']), ['a']);
+  assert.deepEqual(defaultLanes(lanes, 'empty', ['empty']), ['b']);
+  assert.deepEqual(defaultLanes([], 'a', ['a']), []);
 });

@@ -28,6 +28,8 @@ struct Fake {
     first_token_ended: Arc<Mutex<bool>>,
     /// Whether requests for a token are never answered.
     hangs: Arc<Mutex<bool>>,
+    /// The server's configuration.
+    config: Arc<Mutex<String>>,
 }
 
 /// Accepts what Google documents: a statement signed with the account's key.
@@ -117,6 +119,7 @@ async fn start(calendars: &[&str]) -> (TestApp, Fake) {
     let doc = json!({ "client_email": "robot@example.com", "private_key": pem, "token_uri": format!("{url}/token") });
     std::fs::write(&key_file, doc.to_string()).unwrap();
     let config = format!("[google]\nkey_file = {key_file:?}\ncalendars = {calendars:?}\napi_url = \"{url}/api\"");
+    fake.config.lock().unwrap().clone_from(&config);
     (TestApp::new(&config), fake)
 }
 
@@ -177,6 +180,51 @@ async fn without_configuration_nothing_is_connected() {
 }
 
 #[tokio::test]
+async fn events_get_their_swimlanes() {
+    let (t, fake) = start(&["me@example.com"]).await;
+    t.send("PUT", "/api/data", &[], Some(json!({ "tasks": [], "contexts": [{ "id": "research" }] }))).await;
+    // Without swimlanes to focus, there is no need to ask Google.
+    assert_eq!(t.get("/api/focus").await.json(), json!({ "contextIds": [], "reasons": [] }));
+    assert_eq!(fake.requests.lock().unwrap().len(), 0);
+
+    let lanes = |ids: Value| json!({ "calendarId": "me@example.com", "title": "work", "contextIds": ids });
+    let put = async |body: Value| t.send("PUT", "/api/events/lanes", &[], Some(body)).await.status;
+    assert_eq!(put(lanes(json!(["gone"]))).await, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(put(lanes(json!(["research"]))).await, StatusCode::NO_CONTENT);
+    let events = t.get(WEEK).await.json()["events"].clone();
+    assert_eq!((&events[0]["contextIds"], &events[1]["contextIds"]), (&json!(["research"]), &Value::Null));
+
+    // The imitation's events are in the past, but now it is asked, and only once.
+    t.get("/api/focus").await;
+    let requests = fake.requests.lock().unwrap().len();
+    assert_eq!(t.get("/api/focus").await.status, StatusCode::OK);
+    assert_eq!(fake.requests.lock().unwrap().len(), requests);
+
+    // The swimlane was deleted, and the client may not know yet.
+    t.send("PUT", "/api/data", &[], Some(json!({ "tasks": [], "contexts": [{ "id": "home" }] }))).await;
+    assert_eq!(put(lanes(json!(["research", "home"]))).await, StatusCode::NO_CONTENT);
+    assert_eq!(t.get(WEEK).await.json()["events"][0]["contextIds"], json!(["home"]));
+    assert_eq!(put(lanes(json!([]))).await, StatusCode::NO_CONTENT);
+    assert_eq!(t.get(WEEK).await.json()["events"][0]["contextIds"], Value::Null);
+}
+
+#[tokio::test]
+async fn focus_does_not_wait_for_a_slow_calendar() {
+    let (t, fake) = start(&["me@example.com"]).await;
+    let hour = |hours: i64| (chrono::Utc::now() + chrono::Duration::hours(hours)).to_rfc3339();
+    t.send("PUT", "/api/data", &[], Some(json!({ "tasks": [], "contexts": [{ "id": "home" }] }))).await;
+    let time = json!({ "kind": "fixed", "start": hour(-1), "end": hour(1), "timeZone": "UTC" });
+    t.send("POST", "/api/blocks", &[], Some(json!({ "title": "Chores", "time": time, "contextIds": ["home"] }))).await;
+    let lanes = json!({ "calendarId": "me@example.com", "title": "Work", "contextIds": ["home"] });
+    t.send("PUT", "/api/events/lanes", &[], Some(lanes)).await;
+
+    *fake.hangs.lock().unwrap() = true;
+    let started = std::time::Instant::now();
+    assert_eq!(t.get("/api/focus").await.json()["contextIds"], json!(["home"]));
+    assert!(started.elapsed().as_secs() < 5);
+}
+
+#[tokio::test]
 async fn a_token_that_ended_early_is_replaced() {
     let (t, fake) = start(&["me@example.com"]).await;
     *fake.first_token_ended.lock().unwrap() = true;
@@ -203,5 +251,22 @@ async fn other_websites_cannot_read_events() {
     for (origin, allowed) in [("https://example.com", false), ("http://localhost:3000", true)] {
         let r = t.send("GET", WEEK, &[("origin", origin)], None).await;
         assert_eq!(r.headers.contains_key("access-control-allow-origin"), allowed, "{origin}");
+        let r = t.send("GET", "/api/focus", &[("origin", origin)], None).await;
+        assert_eq!(r.headers.contains_key("access-control-allow-origin"), allowed, "{origin}");
     }
+}
+
+#[tokio::test]
+async fn what_was_read_last_stands_in_for_a_calendar_that_fails() {
+    use tohdohboard_server::blocks::Span;
+    use tohdohboard_server::{Config, calendar::Calendar};
+
+    let (_t, fake) = start(&["me@example.com", "other@example.com"]).await;
+    let config = Config::from_toml(&fake.config.lock().unwrap()).unwrap();
+    let calendar = Calendar::new(config.google.as_ref());
+    let day = |start: &str, end: &str| Span { start: start.parse().unwrap(), end: end.parse().unwrap() };
+    assert_eq!(calendar.events_soon(day("2026-01-05T00:00:00Z", "2026-01-06T00:00:00Z")).await.len(), 2);
+    // Another day, of which nothing is known yet.
+    *fake.failure.lock().unwrap() = Some((503, "backendError"));
+    assert_eq!(calendar.events_soon(day("2026-01-06T00:00:00Z", "2026-01-07T00:00:00Z")).await.len(), 2);
 }

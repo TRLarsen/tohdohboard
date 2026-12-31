@@ -244,6 +244,17 @@ export function currentTask(tasks: Task[], sessions: WorkSession[], workColumn?:
     .sort((a, b) => since(b).localeCompare(since(a)) || b.updatedAt.localeCompare(a.updatedAt))[0];
 }
 
+/**
+ * The swimlanes that are unfolded until the user chooses: the one of the task that is being worked on,
+ * and those in focus. If neither has a line, the one with the most.
+ */
+export function defaultLanes(lanes: { id: string; count: number }[], currentLane: string | undefined, focused: string[]): string[] {
+  const shown = lanes.filter(l => l.count > 0);
+  const wanted = shown.filter(l => l.id === currentLane || focused.includes(l.id));
+  const most = shown.filter(l => shown.every(other => other.count <= l.count)).slice(0, 1);
+  return (wanted.length > 0 ? wanted : most).map(l => l.id);
+}
+
 /** One line of the diagram. */
 export interface Row {
   /** The id of the task. */

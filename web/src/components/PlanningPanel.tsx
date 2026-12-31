@@ -22,8 +22,13 @@ type OpenDialog =
 const smallButtonClass =
   'flex items-center gap-1.5 px-2.5 py-2 md:py-1.5 text-xs font-semibold text-neutral-400 hover:text-neutral-200 rounded-md hover:bg-neutral-800 transition-colors';
 
+interface PlanningPanelProps {
+  /** The goals to concentrate on now. The others stand back, unless none of the pinned ones is among them. */
+  focusedGoals?: Set<string>;
+}
+
 /** The pinned goals and the sprint, above the board. */
-export const PlanningPanel: React.FC = () => {
+export const PlanningPanel: React.FC<PlanningPanelProps> = ({ focusedGoals }) => {
   const { planning } = usePlanning();
   const [dialog, setDialog] = useState<OpenDialog | null>(null);
   const [showClosed, setShowClosed] = useState(false);
@@ -38,6 +43,7 @@ export const PlanningPanel: React.FC = () => {
   const others = topLevel.filter(g => g.state !== 'active');
   const visions = pinned.filter(g => g.kind === 'vision');
   const pinnedGoals = pinned.filter(g => g.kind === 'goal');
+  const hasFocus = pinnedGoals.some(g => focusedGoals?.has(g.id));
 
   const close = () => setDialog(null);
   const openGoal = (id: string) => setDialog({ name: 'goal', id });
@@ -81,7 +87,7 @@ export const PlanningPanel: React.FC = () => {
 
         {pinnedGoals.length > 0 ? (
           <div className="mt-2 grid gap-3 grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))]">
-            {pinnedGoals.map(goal => <GoalCard key={goal.id} goal={goal} onClick={() => openGoal(goal.id)} />)}
+            {pinnedGoals.map(goal => <GoalCard key={goal.id} goal={goal} faded={hasFocus && !focusedGoals?.has(goal.id)} onClick={() => openGoal(goal.id)} />)}
           </div>
         ) : (
           <p className="py-1 text-sm text-neutral-500">No active goals. Add one that takes one to three months.</p>
@@ -118,11 +124,11 @@ export const PlanningPanel: React.FC = () => {
   );
 };
 
-const GoalCard: React.FC<{ goal: GoalStatus; onClick: () => void }> = ({ goal, onClick }) => {
+const GoalCard: React.FC<{ goal: GoalStatus; faded: boolean; onClick: () => void }> = ({ goal, faded, onClick }) => {
   const late = !!goal.targetDate && goal.targetDate < localToday();
   const text = goal.progress && progressText(goal.progress, goal.unit);
   return (
-    <button onClick={onClick} className="p-3 text-left bg-neutral-900/50 border border-neutral-800 hover:border-neutral-600 rounded-lg transition-colors">
+    <button onClick={onClick} className={`p-3 text-left bg-neutral-900/50 border border-neutral-800 hover:border-neutral-600 rounded-lg transition ${faded ? 'opacity-50 hover:opacity-100 focus-visible:opacity-100' : ''}`}>
       <span className="block text-sm font-semibold text-neutral-200 line-clamp-2">{goal.title}</span>
       <span className="flex justify-between gap-2 mt-2 mb-1.5 text-xs text-neutral-400">
         <span>{text ?? 'No progress yet'}</span>
