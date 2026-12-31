@@ -1,4 +1,4 @@
-import type { BlockChanges, BlocksData, NewBlock, RepeatScope, TimeBlock, WorkedData } from '@/types';
+import type { BlockChanges, BlocksData, NewBlock, NewWork, RepeatScope, TimeBlock, WorkChanges, WorkedData } from '@/types';
 import { request } from './request';
 
 /** Which entries of a repeating block a request is about: the one on `date`, or also the later ones. */
@@ -10,7 +10,9 @@ export interface Entries {
 const path = (id: string, entries?: Entries) =>
   `/blocks/${encodeURIComponent(id)}${entries ? `?${new URLSearchParams({ ...entries })}` : ''}`;
 
-/** Time blocks on the server. */
+const workPath = (id: string) => `/worked/${encodeURIComponent(id)}`;
+
+/** Time blocks and worked time on the server. */
 export const blocksApi = {
   /** The blocks between two RFC 3339 times. */
   get: async (start: string, end: string) =>
@@ -18,6 +20,9 @@ export const blocksApi = {
   /** When tasks were being worked on between two RFC 3339 times. */
   worked: async (start: string, end: string) =>
     (await request<WorkedData>('GET', `/worked?${new URLSearchParams({ start, end })}`)).sessions,
+  addWork: (work: NewWork) => request<void>('POST', '/worked', work),
+  changeWork: (id: string, changes: WorkChanges) => request<void>('PATCH', workPath(id), changes),
+  deleteWork: (id: string) => request<void>('DELETE', workPath(id)),
   add: (block: NewBlock) => request<TimeBlock>('POST', '/blocks', block),
   change: (id: string, changes: BlockChanges, entries?: Entries) => request<TimeBlock>('PATCH', path(id, entries), changes),
   delete: (id: string, entries?: Entries) => request<void>('DELETE', path(id, entries)),

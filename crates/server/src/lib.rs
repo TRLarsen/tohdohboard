@@ -26,7 +26,8 @@
 //!   with a message for the user.
 //! * `GET /api/blocks?start=&end=` returns the time blocks of a period;
 //!   `POST /api/blocks`, `PATCH` and `DELETE /api/blocks/{id}` change them.
-//! * `GET /api/worked?start=&end=` returns when tasks were being worked on.
+//! * `GET /api/worked?start=&end=` returns when tasks were being worked on;
+//!   `POST /api/worked`, `PATCH` and `DELETE /api/worked/{id}` correct that.
 //!
 //! There is no authentication, and CORS allows any origin, so run it only on a
 //! trusted network such as a tailnet.
@@ -39,6 +40,7 @@
 //! * [`planning`]: the rules for goals and sprints.
 //! * [`blocks`]: the rules for time blocks.
 //! * [`moves`]: the history of task moves.
+//! * [`work`]: the rules for worked time.
 //! * [`version`]: board versions, to detect conflicting saves.
 //! * [`routes`]: the HTTP handlers.
 
@@ -53,6 +55,7 @@ pub mod planning;
 pub mod routes;
 pub mod store;
 pub mod version;
+pub mod work;
 
 use std::sync::Arc;
 

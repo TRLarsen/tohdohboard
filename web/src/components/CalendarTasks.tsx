@@ -1,9 +1,10 @@
 'use client';
 
 import React from 'react';
-import { CalendarCheck, CalendarDays } from 'lucide-react';
+import { CalendarCheck, CalendarDays, Pencil } from 'lucide-react';
 import type { Task } from '@/types';
-import { formatDueDate, localToday } from '@/lib/board';
+import { formatDueDate } from '@/lib/board';
+import { deadlineOf, isLate } from '@/lib/timeline';
 import { usePlanning } from '@/store/usePlanning';
 import { useStore } from '@/store/useStore';
 
@@ -13,14 +14,16 @@ interface CalendarTasksProps {
   /** The tasks that have time in the period that is shown. */
   plannedIds: Set<string>;
   onPlan: (task: Task) => void;
+  onOpenTask: (task: Task) => void;
   onDrag: (event: React.PointerEvent, task: Task) => void;
 }
 
 // Tasks without a due date come last.
-const byDueDate = (a: Task, b: Task) => (a.dueDate || '9999').localeCompare(b.dueDate || '9999');
+const dueOrder = (task: Task) => deadlineOf(task)?.getTime() ?? Number.MAX_VALUE;
+const byDueDate = (a: Task, b: Task) => dueOrder(a) - dueOrder(b);
 
 /** The tasks that can be dragged into the calendar. Clicking one opens a dialog instead. */
-export const CalendarTasks: React.FC<CalendarTasksProps> = ({ tasks, plannedIds, onPlan, onDrag }) => {
+export const CalendarTasks: React.FC<CalendarTasksProps> = ({ tasks, plannedIds, onPlan, onOpenTask, onDrag }) => {
   const { contexts } = useStore();
   const { planning, sprintOnly, setSprintOnly } = usePlanning();
 
@@ -44,20 +47,20 @@ export const CalendarTasks: React.FC<CalendarTasksProps> = ({ tasks, plannedIds,
               <h3 className="mb-1.5 text-xs font-semibold text-neutral-400">{lane.name}</h3>
               <ul className="space-y-1.5">
                 {inLane.map(task => (
-                  <li key={task.id}>
+                  <li key={task.id} className="relative">
                     <button
                       // With a finger, dragging scrolls the list.
                       onPointerDown={e => { if (e.pointerType !== 'touch') onDrag(e, task); }}
                       onClick={() => onPlan(task)}
-                      className="w-full px-2.5 py-2 text-left text-sm text-neutral-200 bg-neutral-800 border border-neutral-700 hover:border-neutral-500 rounded-md cursor-grab select-none transition-colors"
+                      className="w-full pl-2.5 pr-9 py-2 text-left text-sm text-neutral-200 bg-neutral-800 border border-neutral-700 hover:border-neutral-500 rounded-md cursor-grab select-none transition-colors"
                     >
                       <span className="block break-words">{task.title}</span>
                       {(task.dueDate || plannedIds.has(task.id)) && (
-                        <span className="flex gap-3 mt-1 text-xs text-neutral-400">
+                        <span className="flex flex-wrap gap-x-3 mt-1 text-xs text-neutral-400 whitespace-nowrap">
                           {task.dueDate && (
-                            <span className={`flex items-center gap-1 ${task.dueDate < localToday() ? 'text-red-300' : ''}`}>
+                            <span className={`flex items-center gap-1 ${isLate(task) ? 'text-red-300' : ''}`}>
                               <CalendarDays size={12} />
-                              Due {formatDueDate(task.dueDate)}
+                              Due {formatDueDate(task.dueDate, task.dueTime)}
                             </span>
                           )}
                           {plannedIds.has(task.id) && (
@@ -65,6 +68,9 @@ export const CalendarTasks: React.FC<CalendarTasksProps> = ({ tasks, plannedIds,
                           )}
                         </span>
                       )}
+                    </button>
+                    <button onClick={() => onOpenTask(task)} aria-label={`Edit ${task.title}`} title="Edit task and dates" className="absolute top-0 right-0 p-2.5 text-neutral-500 hover:text-neutral-200">
+                      <Pencil size={14} />
                     </button>
                   </li>
                 ))}

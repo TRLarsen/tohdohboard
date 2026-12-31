@@ -18,9 +18,9 @@ Click the arrow next to a swimlane's name to collapse it. Collapsed swimlanes ar
 
 ## Due Dates
 
-A task can have an optional due date, set in its dialog. The card shows it as a small badge, which turns red once the date has passed unless the task is in the `done` column.
+A task can have an optional due date, set in its dialog. The card shows it as a small badge, which turns red once the deadline has passed unless the task is in the `done` column.
 
-A start date can be set next to it, for planning. It isn't shown on the card.
+A start date can be set too, for planning. It isn't shown on the card. Both can have a time of day, to the minute. Without one, a task starts at the beginning of its start date and is due at the end of its due date.
 
 ## Goals
 
@@ -46,8 +46,28 @@ A sprint is a fixed period, two weeks by default, with the tasks you choose for 
 
 - The line of a task runs from its start date to its deadline, with a mark at each. A side without a date has no mark. After the deadline the line is dashed and red.
 - Dashed boxes are planned time, and filled ones are worked time: the time the task was in the Doing column. Another column can be chosen in the settings, and work after the deadline is red.
-- With up to three days, planned time is above the line and worked time below it. The longer views group tasks by swimlane and goal, and show one swimlane in full. Click another to unfold that one.
+- When you work on several tasks at once, the time is split evenly between them. With up to three days, the box is then lower: at half the height, half of the time counts. A short task within a long one pauses the long one instead: one that takes up to 30 minutes, or less than a quarter of the time.
+- With up to three days, planned time is above the line and worked time below it. The longer views group tasks by swimlane and goal. At first only the swimlane of the task you are working on is unfolded, or the one with the most tasks if none is in the Doing column. Click any swimlane to fold or unfold it, or use **Expand all**.
 - The hours from 8 AM to 8 PM are shown, and more if something is planned or done outside them. **All 24 hours** shows the rest.
+
+To move through time, use **Previous** and **Next**, or the left and right arrow keys. They move by what the view shows: a day, three days, a week, a sprint or a month. The work week moves to the next work week. **Today** goes back.
+
+To change when a task starts or is due:
+
+- Click its name, or the pencil in the list, and type the dates. Each can have a time, to the minute.
+- Or drag the mark at that end of its line. The start can't pass the deadline.
+- A mark with a time moves by time in every view. A mark without one is for the whole day: in the views of a week or more it moves by whole days, and in the shorter ones it gets a time. Drag it to the edge of a day there to make it a whole day again.
+
+Dragging moves in steps, which are longer where there is less room. On a wide screen:
+
+| View | Marks with a time | Planned time |
+| --- | --- | --- |
+| Day, three days | 15 minutes | 15 minutes |
+| Work week, week | 30 minutes | 30 minutes |
+| Sprint | an hour | an hour |
+| Month | two hours | whole days |
+
+Hold Shift while dragging for finer steps. In the day view that is almost every minute; in the longer views a pixel is several minutes, so type exact times. In the month, planned time still moves by whole days.
 
 To plan time:
 
@@ -55,9 +75,14 @@ To plan time:
 - Click a free place, or drag over it, to plan something there. On a task's line it is for that task; elsewhere it doesn't have to be for a task.
 - Entries that aren't tasks, such as a class, are in the row **Other plans** and shaded behind the tasks.
 - An entry without a fixed time, such as "Saturday afternoon", fills that part of the day.
-- Drag an entry to move it, drag its right edge to change its length, and click it for the rest. Where hours are too narrow, as in the month, dragging changes only the day.
+- Drag an entry to move it, drag its right edge to change its length, and click it for the rest, such as exact times.
 - An entry can repeat every week on the days you choose, until a last day if you set one. When you change or remove a repeating entry, choose whether that is for this one only or also for the later ones.
 - Views of up to a week show the hours planned for tasks each day. Above six hours the app suggests leaving some room.
+
+To correct worked time, use a view of up to three days:
+
+- Click a filled box to change its start or end, or to remove it. For a card that was left in Doing overnight, set the end to when you stopped.
+- Click or drag over a free place below a task's line to add time that wasn't recorded. **Plan time** has a button for this too.
 
 On a phone, tap a task in the list to plan it; dragging scrolls the list. The calendar uses the time zone of your device.
 

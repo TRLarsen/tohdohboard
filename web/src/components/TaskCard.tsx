@@ -5,7 +5,8 @@ import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { Task } from '@/types';
 import { MoreVertical, Clock, CalendarDays, Target, IterationCw } from 'lucide-react';
-import { doneColumnId, formatDueDate, localToday } from '@/lib/board';
+import { doneColumnId, formatDueDate } from '@/lib/board';
+import { isLate } from '@/lib/timeline';
 import { useStore } from '@/store/useStore';
 import { usePlanning } from '@/store/usePlanning';
 
@@ -16,8 +17,7 @@ interface TaskCardProps {
 
 export const TaskCard: React.FC<TaskCardProps> = ({ task, onClick }) => {
   const { editMode, columns } = useStore();
-  // Both sides are local "YYYY-MM-DD" strings, so string order is date order (no UTC shift).
-  const overdue = !!task.dueDate && task.dueDate < localToday() && task.status !== doneColumnId(columns);
+  const overdue = isLate(task) && task.status !== doneColumnId(columns);
   const { planning, setInSprint } = usePlanning();
   const goal = task.goalId ? planning?.goals.find(g => g.id === task.goalId) : undefined;
   const sprint = planning?.sprint;
@@ -103,11 +103,11 @@ export const TaskCard: React.FC<TaskCardProps> = ({ task, onClick }) => {
           )}
           {task.dueDate && (
             <span
-              title={`Due ${task.dueDate}${overdue ? ' (overdue)' : ''}`}
+              title={`Due ${task.dueDate}${task.dueTime ? ` ${task.dueTime}` : ''}${overdue ? ' (overdue)' : ''}`}
               className={`flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-medium whitespace-nowrap ${overdue ? 'bg-red-950/60 text-red-300 border-red-800' : 'bg-neutral-900 text-neutral-400 border-neutral-700'}`}
             >
               <CalendarDays size={10} />
-              {formatDueDate(task.dueDate)}
+              {formatDueDate(task.dueDate, task.dueTime)}
             </span>
           )}
         </div>

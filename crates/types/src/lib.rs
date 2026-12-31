@@ -58,10 +58,20 @@ pub struct Task {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub due_date: Option<String>,
+    /// Optional time on `dueDate`, as local time written as `HH:MM`. Without it,
+    /// the task is due at the end of the day. Means nothing without `dueDate`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub due_time: Option<String>,
     /// Optional day the task is planned to start, stored like `dueDate`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub start_date: Option<String>,
+    /// Optional time on `startDate`, stored like `dueTime`. Without it, the task
+    /// starts at the beginning of the day.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub start_time: Option<String>,
     /// Id of the `Goal` the task works towards. The goal may no longer exist.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
@@ -308,8 +318,11 @@ mod tests {
             declare::<BlocksData>(&cfg),
             declare::<NewBlock>(&cfg),
             declare::<BlockChanges>(&cfg),
+            declare::<WorkPart>(&cfg),
             declare::<WorkSession>(&cfg),
             declare::<WorkedData>(&cfg),
+            declare::<NewWork>(&cfg),
+            declare::<WorkChanges>(&cfg),
         ]
         .concat();
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../web/src/types/index.ts");

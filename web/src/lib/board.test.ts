@@ -32,4 +32,6 @@ test('clearing an optional field removes it, and unknown fields stay', () => {
   const updated = withFields(task, { ...fields, startDate: '2026-03-01', dueDate: undefined, goalId: '' });
   assert.deepEqual(updated, { id: 'a', ...fields, startDate: '2026-03-01', createdAt: '', updatedAt: '', future: 1 });
   assert.equal(task.dueDate, '2026-03-04');
+  const timed = withFields(task, { ...fields, dueDate: '', dueTime: '17:05', startDate: '2026-03-01', startTime: '09:01' });
+  assert.deepEqual([timed.dueTime, timed.startTime], [undefined, '09:01']);
 });

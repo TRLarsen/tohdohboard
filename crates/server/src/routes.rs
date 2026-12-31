@@ -11,8 +11,8 @@ use chrono::Utc;
 use serde_json::{Value, json};
 use tohdohboard_types::{
     ArchivedCount, BlockChanges, BlocksData, EndSprint, GoalChanges, NewBlock,
-    NewProgress, NewSprint, PlanningData, RestoredCount, SettingsChanges, SprintChanges, TaskIds,
-    TimeBlock, WorkedData,
+    NewProgress, NewSprint, NewWork, PlanningData, RestoredCount, SettingsChanges, SprintChanges,
+    TaskIds, TimeBlock, WorkChanges, WorkedData,
 };
 use tower_http::cors::{Any, CorsLayer};
 use tower_http::services::{ServeDir, ServeFile};
@@ -20,10 +20,11 @@ use tower_http::services::{ServeDir, ServeFile};
 use crate::AppState;
 use crate::archive;
 use crate::blocks::{self, Period, Selection};
-use crate::moves;
+use crate::moves::{self, Stay};
 use crate::planning::{self, Planning, Refusal, Tasks};
 use crate::store::{Board, BoardFiles};
 use crate::version;
+use crate::work::{self, Corrections};
 
 /// Builds the application: the API with CORS and request logging, plus the web
 /// app if `web_dir` is set.
@@ -57,7 +58,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/sprints/:id/end", post(post_sprint_end))
         .route("/api/blocks", get(get_blocks).post(post_block))
         .route("/api/blocks/:id", patch(patch_block).delete(delete_block))
-        .route("/api/worked", get(get_worked))
+        .route("/api/worked", get(get_worked).post(post_worked))
+        .route("/api/worked/:id", patch(patch_worked).delete(delete_worked))
         // Keeps mistyped API paths from being answered by the web app.
         .route("/api/*path", any(|| async { StatusCode::NOT_FOUND }))
         .layer(cors)
@@ -460,16 +462,63 @@ async fn get_blocks(
     Ok(Json(BlocksData { blocks }))
 }
 
-/// `GET /api/worked?start=&end=`: when tasks were in the column for work.
+/// `GET /api/worked?start=&end=`: when tasks were worked on.
 async fn get_worked(
     board: Board,
     Query(period): Query<Period>,
 ) -> Result<Json<WorkedData>, AppError> {
     let period = period.parse()?;
-    let (planning, history) =
-        board.with_files(|files| Ok((files.read_planning()?, files.read_moves()?))).await?;
-    let sessions = moves::worked(&history, &planning.settings.work_column, &period);
+    let (recorded, corrections) =
+        board.with_files(|files| Ok((recorded_work(files)?, files.read_corrections()?))).await?;
+    let sessions = work::within(&recorded, &corrections, &period, Utc::now());
     Ok(Json(WorkedData { sessions }))
+}
+
+/// `POST /api/worked`: adds worked time that wasn't recorded.
+async fn post_worked(board: Board, Json(body): Json<NewWork>) -> Result<StatusCode, AppError> {
+    correct_work(board, move |files, corrections, recorded| {
+        Ok(work::add(corrections, recorded, &body, &files.read_board()?, Utc::now())?)
+    })
+    .await
+}
+
+/// `PATCH /api/worked/{id}`: corrects worked time.
+async fn patch_worked(
+    board: Board,
+    Path(id): Path<String>,
+    Json(body): Json<WorkChanges>,
+) -> Result<StatusCode, AppError> {
+    correct_work(board, move |_, corrections, recorded| {
+        Ok(work::change(corrections, recorded, &id, &body, Utc::now())?)
+    })
+    .await
+}
+
+/// `DELETE /api/worked/{id}`: the task was not worked on then.
+async fn delete_worked(board: Board, Path(id): Path<String>) -> Result<StatusCode, AppError> {
+    correct_work(board, move |_, corrections, recorded| Ok(work::delete(corrections, recorded, &id)?)).await
+}
+
+/// Changes the corrections. A change to one session can change what counts of
+/// others, so there is no single session to answer with.
+async fn correct_work(
+    board: Board,
+    change: impl FnOnce(&BoardFiles, &mut Corrections, &[Stay]) -> anyhow::Result<()> + Send + 'static,
+) -> Result<StatusCode, AppError> {
+    board
+        .with_files(move |files| {
+            let mut corrections = files.read_corrections()?;
+            change(files, &mut corrections, &recorded_work(files)?)?;
+            files.write_corrections(&corrections)
+        })
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// When tasks were in the column for work.
+fn recorded_work(files: &BoardFiles) -> anyhow::Result<Vec<Stay>> {
+    let column = files.read_planning()?.settings.work_column;
+    Ok(moves::stays(&files.read_moves()?, &column))
 }
 
 /// `POST /api/blocks`: sets time aside. Answers with the new block.

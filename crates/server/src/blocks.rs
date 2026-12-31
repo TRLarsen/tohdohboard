@@ -383,7 +383,7 @@ fn check_time(time: &BlockTime) -> Result<()> {
     }
 }
 
-fn parse_time(text: &str) -> Result<DateTime<FixedOffset>> {
+pub(crate) fn parse_time(text: &str) -> Result<DateTime<FixedOffset>> {
     DateTime::parse_from_rfc3339(text)
         .map_err(|_| Refusal::Invalid(format!("'{text}' is not a time in the form 2026-01-02T09:00:00-07:00.")))
 }

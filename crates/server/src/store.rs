@@ -1,5 +1,5 @@
 //! On-disk storage of boards: `data.json`, `archive.json`, `planning.json`,
-//! `blocks.json` and `moves.jsonl` in one directory.
+//! `blocks.json`, `worked.json` and `moves.jsonl` in one directory.
 //!
 //! Writes are atomic (temporary file, `fsync`, rename), so a crash never leaves
 //! a half-written file behind. All access to one board directory is serialized
@@ -22,6 +22,7 @@ use crate::archive::timestamp;
 use crate::blocks::Blocks;
 use crate::moves;
 use crate::planning::Planning;
+use crate::work::Corrections;
 
 /// File name of the board document.
 pub const DATA_FILE: &str = "data.json";
@@ -31,6 +32,8 @@ pub const ARCHIVE_FILE: &str = "archive.json";
 pub const PLANNING_FILE: &str = "planning.json";
 /// File name of the time blocks.
 pub const BLOCKS_FILE: &str = "blocks.json";
+/// File name of the corrections to worked time ([`work`](crate::work)).
+pub const WORKED_FILE: &str = "worked.json";
 /// File name of the history of task moves ([`moves`]).
 pub const MOVES_FILE: &str = "moves.jsonl";
 
@@ -152,6 +155,24 @@ impl BoardFiles<'_> {
             eprintln!("error: could not record task moves: {e:#}");
         }
         Ok(())
+    }
+
+    /// Reads `worked.json`; no file means no corrections.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`BoardFiles::read_planning`].
+    pub fn read_corrections(&self) -> Result<Corrections> {
+        self.read_versioned(WORKED_FILE, crate::work::FORMAT_VERSION)
+    }
+
+    /// Atomically replaces `worked.json`.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`BoardFiles::write_board`].
+    pub fn write_corrections(&self, corrections: &Corrections) -> Result<()> {
+        write_json(self.dir, WORKED_FILE, &serde_json::to_value(corrections)?)
     }
 
     /// Reads the text of `moves.jsonl`; no file means no history.

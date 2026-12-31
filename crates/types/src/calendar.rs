@@ -180,20 +180,42 @@ pub struct BlockChanges {
     pub repeat: Option<Repeat>,
 }
 
-/// A time during which a task was in the column for work (`workColumn` in
-/// `PlanningSettings`).
+/// A part of a worked session that counts as worked.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct WorkPart {
+    /// When it starts (RFC 3339 UTC).
+    pub start: String,
+    /// When it ends (RFC 3339 UTC).
+    pub end: String,
+    /// How many tasks were worked on at once. The time is split evenly between
+    /// them, so that half of it counts if this is 2.
+    pub split_between: usize,
+}
+
+/// A time during which a task was worked on: when it was in the column for work
+/// (`workColumn` in `PlanningSettings`), unless that was corrected by hand.
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct WorkSession {
+    /// Unique identifier, given by the server. Stays the same when the session
+    /// is corrected.
+    pub id: String,
     /// Id of the task.
     pub task_id: String,
-    /// When the task came into the column (RFC 3339 UTC).
+    /// When it started (RFC 3339 UTC).
     pub start: String,
-    /// When it left the column (RFC 3339 UTC). Missing while it is still there.
+    /// When it ended (RFC 3339 UTC). Missing while it goes on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub end: Option<String>,
+    /// Whether it was corrected or added by hand.
+    pub edited: bool,
+    /// What counts of it, until now if it goes on. A gap is a pause for a short
+    /// task.
+    pub parts: Vec<WorkPart>,
 }
 
 /// Reply to `GET /api/worked`.
@@ -203,4 +225,33 @@ pub struct WorkedData {
     /// The sessions that are at least partly in the period, in the order in
     /// which they started. Their start and end can be outside it.
     pub sessions: Vec<WorkSession>,
+}
+
+/// Body of `POST /api/worked`: worked time that wasn't recorded.
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NewWork {
+    /// Id of the task. It has to be on the board.
+    pub task_id: String,
+    /// Start, as RFC 3339 with an offset.
+    pub start: String,
+    /// End, as RFC 3339 with an offset.
+    pub end: String,
+}
+
+/// Body of `PATCH /api/worked/{id}`. Fields that are left out stay as they are,
+/// so a session that goes on still does if only its start is corrected.
+#[derive(Debug, Serialize, Deserialize, Clone, Default)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WorkChanges {
+    /// Start, as RFC 3339 with an offset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub start: Option<String>,
+    /// End, as RFC 3339 with an offset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub end: Option<String>,
 }
