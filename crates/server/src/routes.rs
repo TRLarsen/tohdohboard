@@ -19,7 +19,7 @@ use tower_http::services::{ServeDir, ServeFile};
 
 use crate::AppState;
 use crate::archive;
-use crate::blocks::{self, Period};
+use crate::blocks::{self, Period, Selection};
 use crate::planning::{self, Planning, Refusal, Tasks};
 use crate::store::{Board, BoardFiles};
 use crate::version;
@@ -475,15 +475,17 @@ async fn post_block(
 }
 
 /// `PATCH /api/blocks/{id}`: moves or renames a block. Answers with the block.
+/// `?date=&scope=` says which entries of a repeating one.
 async fn patch_block(
     board: Board,
     Path(id): Path<String>,
+    Query(selection): Query<Selection>,
     Json(body): Json<BlockChanges>,
 ) -> Result<Json<TimeBlock>, AppError> {
     let block = board
         .with_files(move |files| {
             let mut stored = files.read_blocks()?;
-            let block = blocks::change(&mut stored, &id, body, Utc::now())?;
+            let block = blocks::change(&mut stored, &id, &selection, body, Utc::now())?;
             files.write_blocks(&stored)?;
             Ok(block)
         })
@@ -491,12 +493,17 @@ async fn patch_block(
     Ok(Json(block))
 }
 
-/// `DELETE /api/blocks/{id}`: deletes a block. Its task stays.
-async fn delete_block(board: Board, Path(id): Path<String>) -> Result<StatusCode, AppError> {
+/// `DELETE /api/blocks/{id}`: deletes a block, or the entries of a repeating one
+/// that `?date=&scope=` says. Its task stays.
+async fn delete_block(
+    board: Board,
+    Path(id): Path<String>,
+    Query(selection): Query<Selection>,
+) -> Result<StatusCode, AppError> {
     board
         .with_files(move |files| {
             let mut stored = files.read_blocks()?;
-            blocks::delete(&mut stored, &id)?;
+            blocks::delete(&mut stored, &id, &selection, Utc::now())?;
             files.write_blocks(&stored)
         })
         .await?;

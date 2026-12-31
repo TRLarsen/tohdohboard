@@ -1,7 +1,14 @@
-import type { BlockChanges, BlocksData, NewBlock, TimeBlock } from '@/types';
+import type { BlockChanges, BlocksData, NewBlock, RepeatScope, TimeBlock } from '@/types';
 import { request } from './request';
 
-const path = (id: string) => `/blocks/${encodeURIComponent(id)}`;
+/** Which entries of a repeating block a request is about: the one on `date`, or also the later ones. */
+export interface Entries {
+  date: string;
+  scope: RepeatScope;
+}
+
+const path = (id: string, entries?: Entries) =>
+  `/blocks/${encodeURIComponent(id)}${entries ? `?${new URLSearchParams({ ...entries })}` : ''}`;
 
 /** Time blocks on the server. */
 export const blocksApi = {
@@ -9,6 +16,6 @@ export const blocksApi = {
   get: async (start: string, end: string) =>
     (await request<BlocksData>('GET', `/blocks?${new URLSearchParams({ start, end })}`)).blocks,
   add: (block: NewBlock) => request<TimeBlock>('POST', '/blocks', block),
-  change: (id: string, changes: BlockChanges) => request<TimeBlock>('PATCH', path(id), changes),
-  delete: (id: string) => request<void>('DELETE', path(id)),
+  change: (id: string, changes: BlockChanges, entries?: Entries) => request<TimeBlock>('PATCH', path(id, entries), changes),
+  delete: (id: string, entries?: Entries) => request<void>('DELETE', path(id, entries)),
 };
